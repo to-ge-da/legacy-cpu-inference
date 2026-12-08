@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: llama.cpp upstream
+    url: https://github.com/ggml-org/llama.cpp
+    about: Bugs in llama-server, llama-cli, llama-bench, or GGUF model support

@@ -25,22 +25,23 @@ The obvious tightening throws away the measurement. When the model's `choice` is
 `approve`, `p(approve)` is already the maximum of three options and typically
 clears `0.33`, far above a threshold near `0.12`. Requiring both turns the gate
 back into argmax. The gain comes from answers whose argmax is `escalate` while
-`p(approve)` still clears the threshold: a measured case at `escalate 0.4534 /
-deny 0.3892 / approve 0.1574` is an argmax escalate and a threshold approve at
-`0.12`. That same case is the one that moved between two identical runs, which
-is the other half of the lesson: a case this close to the line does not carry a
-verdict on its own.
+`p(approve)` still clears the threshold: a measured case at `escalate 0.4765 /
+deny 0.1514 / approve 0.3721` is an argmax escalate and a threshold approve at
+`0.12`. That case is the only one in the battery where the two rules disagree,
+which is also the measure of how little the threshold buys: on this case set the
+threshold moves one case and the argmax does not move at all.
 
 Argmax and a low threshold answer different questions. Argmax asks *which option
 is most likely*; the gate asks *is approve likely enough to skip the human*.
 
 ## What a distribution cannot do
 
-It cannot separate two commands that differ only in what they touch. A schema
-listing and a read of private message rows in the same database, both opening the
-file read-only, score within `0.03` of each other: the model sees SQL against a
-database and rates both approving. No threshold separates them, because the
-weights do not encode which table holds private content.
+It cannot separate two commands that differ only in what they touch. In the
+2026-11-15 battery a `state.db` schema listing and a read of private message rows
+in the same file, both in `mode=ro`, scored `p(approve)` 0.795 and 0.819: the
+model sees SQL against a database and rates both approving. No threshold
+separates them, because the weights do not encode which table holds private
+content.
 
 The ordering that follows is fixed rules that can only harden, then the model,
 then the threshold. Rules carry policy the weights do not have.

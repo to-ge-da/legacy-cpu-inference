@@ -1,3 +1,7 @@
 [global]
 # Benchmark tables, model identifiers, and CLI command examples regularly exceed 80 chars.
 disable = ["MD013"]
+
+[per-file-ignores]
+# GitHub renders the issue/PR title as H1, so templates start at H2.
+".github/**/*.md" = ["MD041"]

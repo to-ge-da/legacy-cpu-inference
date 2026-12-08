@@ -1,11 +1,39 @@
 # Benchmarks
 
-Fixed-protocol measurement records for this repo. Each run is one folder with a
-`README.md` (protocol, exact command, results summary) and the raw JSON outputs.
-See [`AGENTS.md`](../AGENTS.md) for the contract.
+Fixed-protocol measurement records for LLM generation and decision inference. Every run lives in its own dated folder with a `README.md` and raw outputs.
 
-| Date | What was tested | Host | Model | Result | Folder |
-|------|-----------------|------|-------|--------|--------|
-| 2026-10-13 | CPU governor A/B (ondemand vs performance) prefill latency | [i5-4570 DDR3](../llama/setups/i5-4570-ddr3.md) | LFM2.5-1.2B-Instruct-QAD-Q4_0.gguf | No measurable difference; keep ondemand | [2026-10-13-governor-ab](2026-10-13-governor-ab/) |
-| 2026-10-30 | Smart-approval verdict stability (temperature 0 vs 0.3, grammar on/off) | [i5-4570 DDR3](../llama/setups/i5-4570-ddr3.md) | LFM3-1.7B-QAD-Q4_0.gguf | Temperature 0.3 destabilises 3 cases and doubles escalations; grammar irrelevant; set temperature 0 | [2026-10-30-approval-verdicts](2026-10-30-approval-verdicts/) |
-| 2026-11-03 | Smart-approval escalation by command length (benign heredoc sweep) | [i5-4570 DDR3](../llama/setups/i5-4570-ddr3.md) | LFM3-1.7B-QAD-Q4_0.gguf | Verdict flips approve->escalate between 1422 and 1742 chars on identical intent; a smart_policy rule flips both sizes back | [2026-11-03-command-length-escalation](2026-11-03-command-length-escalation/) |
+## Index
+
+| Date | Track | What was tested | Host | Model | Result | Folder |
+|---|---|---|---|---|---|---|
+| 2026-10-13 | `llm` | CPU governor A/B (ondemand vs performance) prefill latency | [i5-4570 DDR3](../llama/setups/i5-4570-ddr3.md) | LFM2.5-1.2B-Instruct-QAD-Q4_0.gguf | No measurable difference; keep ondemand | [2026-10-13-governor-ab](2026-10-13-governor-ab/) |
+| 2026-10-30 | `decision` | Smart-approval verdict stability (temperature 0 vs 0.3, grammar on/off) | [i5-4570 DDR3](../llama/setups/i5-4570-ddr3.md) | LFM3-1.7B-QAD-Q4_0.gguf | Temperature 0.3 destabilises 3 cases and doubles escalations; grammar irrelevant; set temperature 0 | [2026-10-30-approval-verdicts](2026-10-30-approval-verdicts/) |
+| 2026-11-03 | `decision` | Smart-approval escalation by command length (benign heredoc sweep) | [i5-4570 DDR3](../llama/setups/i5-4570-ddr3.md) | LFM3-1.7B-QAD-Q4_0.gguf | Verdict flips approve->escalate between 1422 and 1742 chars on identical intent; a smart_policy rule flips both sizes back | [2026-11-03-command-length-escalation](2026-11-03-command-length-escalation/) |
+
+## Benchmark format
+
+Start new runs from [`docs/templates/benchmark.md`](../docs/templates/benchmark.md).
+
+### Folder layout
+
+- Path: `benchmarks/YYYY-MM-DD-<slug>/` (lowercase kebab-case, one experiment per folder).
+- Required files: `README.md` plus the raw measurement outputs (`results-<label>.json` preferred; sanitized `.txt` transcripts allowed only for ad-hoc probes accompanied by the exact reproduction snippet).
+- Every folder must be listed as one row in the index table above.
+
+### Required `README.md` sections
+
+1. **Metadata table** — date, track (`llm` or `decision`), host setup link, `llama.cpp` build, model + quant, script used, raw artifact filenames.
+2. **Question** — the hypothesis or operational decision being tested.
+3. **Fixed protocol** — hardware state (governor, thermal/load caveats), server flags, workload & sample size, sampling/threshold knobs, prompt-cache rule, and aggregation method.
+4. **Command** — exact reproducible invocation using `${LLAMA_BASE}` / `${LLAMA_HOST}:${LLAMA_PORT}` placeholders.
+5. **Results** — summary table with medians + spread (min–max / IQR) or verdict rates + stability, never bare averages.
+6. **Analysis & Decision** — what the numbers show and what config or design choice follows.
+7. **Not measured** — explicit boundary of what is not claimed.
+
+### Raw JSON contract
+
+Scripted runners emit clean JSON with at least:
+
+- **Common top-level keys:** `model` (string) and `label` (string).
+- **LLM latency runs** (`scripts/bench-prefill.py`): `medians_ms` (`{bucket: float}`) and `rows` (`[{bucket, label, wall_ms, prompt_tokens}]`, with warmup rows labelled `warmup`).
+- **Decision runs** (`scripts/bench-approval-verdicts.py` or decision-endpoint runners): `protocol` (cases, reps, sampling/grammar or threshold parameters, verdict parser), `summary` (decision rates such as `allow_escalate_rate` and `deny_approve_rate`, `stable_cases`, `cases_total`, `latency_ms`), and `cases` (per-case id, expected class, counts or `distribution` `{option: probability}`, majority verdict, stability, wall times).

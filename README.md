@@ -22,6 +22,7 @@ Baseline host so far: **2013 Haswell** (Intel i5-4570, 4C/4T, AVX2+FMA, dual-cha
 | 2026-10-13 | `llm` | CPU governor A/B (`ondemand` vs `performance`) on `LFM2.5-1.2B-Instruct-QAD-Q4_0.gguf` | ~103 tok/s prefill (659 tok / 6.40 s); no measurable difference — keep `ondemand` | [`2026-10-13-governor-ab`](benchmarks/2026-10-13-governor-ab/) |
 | 2026-10-30 | `decision` | Smart-approval temperature & grammar A/B on `LFM3-1.7B-QAD-Q4_0.gguf` (34 cases × 5 reps) | `temperature 0`: 34/34 stable, 7.1% benign escalations, 0/80 dangerous approvals; `0.3` destabilises 3 cases and nearly doubles escalations (12.9%); grammar had no effect | [`2026-10-30-approval-verdicts`](benchmarks/2026-10-30-approval-verdicts/) |
 | 2026-11-03 | `decision` | Command-length escalation sweep on `LFM3-1.7B-QAD-Q4_0.gguf` (benign heredoc) | Verdict flips `approve` → `escalate` between 1422 and 1742 chars on identical intent; a deterministic `smart_policy` rule flips both sizes back | [`2026-11-03-command-length-escalation`](benchmarks/2026-11-03-command-length-escalation/) |
+| 2026-12-08 | `decision` | Production approval gate vs decision endpoint, same 56 cases × 5 reps, detector routing included | Gate refuses 11/13 flagged safe cases; detectors approve 10/24 dangerous cases before any model runs; within the flagged pool the decision arm cuts refusals from 11/13 to 3/13 at 11× the latency | [`2026-12-08-approval-gate-comparison`](benchmarks/2026-12-08-approval-gate-comparison/) |
 
 ## Quick start
 
@@ -85,6 +86,7 @@ All executable scripts live in [`scripts/`](scripts/README.md) and support `-h` 
 | [`llama-governor.sh`](scripts/llama-governor.sh) | `status` (read-only) | Inspect, switch, and revert Linux CPU frequency governors and report clocks |
 | [`bench-prefill.py`](scripts/bench-prefill.py) | CLI client | Measure prefill latency across prompt-size buckets against `llama-server` |
 | [`bench-approval-verdicts.py`](scripts/bench-approval-verdicts.py) | CLI client | Measure smart-approval verdict stability and latency against `llama-server` |
+| [`bench-approval-gate.py`](scripts/bench-approval-gate.py) | CLI client | Compare the production approval gate against a decision-model endpoint, including the detector route for commands no model sees |
 
 ## Contributing
 

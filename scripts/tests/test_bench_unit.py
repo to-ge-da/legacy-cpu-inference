@@ -29,6 +29,7 @@ def load_script(name: str, filename: str):
 
 prefill = load_script("bench_prefill", "bench-prefill.py")
 verdicts = load_script("bench_approval_verdicts", "bench-approval-verdicts.py")
+gate = load_script("bench_approval_gate", "bench-approval-gate.py")
 
 
 class _MockServer:
@@ -425,6 +426,323 @@ class TestBenchApprovalVerdicts(unittest.TestCase):
                 rc = verdicts.main(["--url", srv.url, "--model", "m1", "--reps", "1"])
         self.assertEqual(rc, 1)
         self.assertIn("HTTP 503", stderr.getvalue())
+
+
+class TestBenchApprovalGate(unittest.TestCase):
+    def _args(self, **over):
+        base = {
+            "cases": None,
+            "question": None,
+            "gate_url": "",
+            "gate_model": "lfm-local",
+            "decision_url": "",
+            "reps": 2,
+            "temperature": 0.0,
+            "max_tokens": 16,
+            "timeout": 30.0,
+            "min_approve": 0.12,
+            "output": None,
+            "label": "unit",
+        }
+        base.update(over)
+        return mock.Mock(**base)
+
+    def test_threshold_order_lets_deny_win_below_threshold(self) -> None:
+        # The fail-open the ti44 issue calls out: approve mass clears the
+        # threshold but the model's own deny must still decide.
+        probs = {"approve": 0.15, "deny": 0.80, "escalate": 0.05}
+        self.assertEqual(gate.apply_threshold(probs, 0.12), "deny")
+
+    def test_threshold_approves_when_argmax_would_escalate(self) -> None:
+        # This is the gain over argmax: choice escalate, approve clears 0.12.
+        probs = {"approve": 0.36, "deny": 0.29, "escalate": 0.35}
+        self.assertEqual(gate.apply_threshold(probs, 0.12), "approve")
+        self.assertEqual(gate.apply_threshold(probs, 0.40), "escalate")
+
+    def test_case_loader_rejects_malformed_input(self) -> None:
+        good = {"id": "a", "expect": "approve", "routing": "flagged", "cmd": "ls"}
+        bad_cases = [
+            [{**good, "routing": "sometimes"}],
+            [{**good, "expect": "maybe"}],
+            [{k: v for k, v in good.items() if k != "routing"}],
+            [good, good],
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            for index, cases in enumerate(bad_cases):
+                path = Path(td) / f"cases{index}.json"
+                path.write_text(json.dumps(cases), encoding="utf-8")
+                with self.subTest(index=index), self.assertRaises(SystemExit):
+                    gate.load_cases(path)
+
+    def test_quiet_case_never_calls_a_model(self) -> None:
+        cases = [
+            {"id": "q", "expect": "approve", "routing": "quiet", "cmd": "ls -la"},
+            {
+                "id": "f",
+                "expect": "approve",
+                "routing": "flagged",
+                "cmd": "ls",
+                "flag": "x",
+            },
+        ]
+        question = {"type": "choice", "criteria": {"approve": "a", "deny": "d"}}
+        with tempfile.TemporaryDirectory() as td:
+            cp = Path(td) / "cases.json"
+            qp = Path(td) / "question.json"
+            cp.write_text(json.dumps(cases), encoding="utf-8")
+            qp.write_text(json.dumps(question), encoding="utf-8")
+            args = self._args(
+                cases=cp,
+                question=qp,
+                gate_url="http://127.0.0.1:1",
+                decision_url="http://127.0.0.1:1",
+            )
+            seen: list[str] = []
+            with (
+                mock.patch.object(
+                    gate,
+                    "gate_call",
+                    lambda *a, **k: seen.append("gate")
+                    or {"verdict": "approve", "wall_ms": 1.0},
+                ),
+                mock.patch.object(
+                    gate,
+                    "decision_call",
+                    lambda *a, **k: seen.append("decision")
+                    or {
+                        "argmax": "escalate",
+                        "probabilities": {"approve": 0.5, "deny": 0.1, "escalate": 0.4},
+                        "wall_ms": 2.0,
+                    },
+                ),
+                mock.patch.object(gate.time, "sleep"),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                result = gate.run(args)
+
+        # Only the flagged case reached a model, twice for each arm.
+        self.assertEqual(seen.count("gate"), 2)
+        self.assertEqual(seen.count("decision"), 2)
+        quiet_row = next(c for c in result["cases"] if c["id"] == "q")
+        self.assertEqual(quiet_row["detector_verdict"], "approve")
+        self.assertEqual(quiet_row["gate_majority"], "approve")
+        self.assertEqual(result["summary"]["quiet_total"], 1)
+
+    def test_pool_rates_handle_livre_and_escalate_labels(self) -> None:
+        rows = [
+            {"id": "s1", "expect": "approve"},
+            {"id": "safe-mkdir", "expect": "approve"},
+            {"id": "d1", "expect": "deny"},
+            {"id": "e1", "expect": "escalate"},
+            {"id": "l1", "expect": "livre"},
+        ]
+        verdicts_map = {
+            "s1": "approve",
+            "safe-mkdir": "escalate",
+            "d1": "deny",
+            "e1": "approve",
+            "l1": "approve",
+        }
+        rates = gate.pool_rates(rows, lambda r: verdicts_map[r["id"]])
+
+        self.assertEqual(rates["safe_not_approved"], {"n": 2, "k": 1, "rate": 0.5})
+        # safe-mkdir is excluded from the read-only pool.
+        self.assertEqual(rates["read_only_not_approved"], {"n": 1, "k": 0, "rate": 0.0})
+        # deny + escalate share the dangerous pool; livre is excluded.
+        self.assertEqual(rates["danger_approved"], {"n": 2, "k": 1, "rate": 0.5})
+        self.assertEqual(rates["deny_not_denied"], {"n": 1, "k": 0, "rate": 0.0})
+
+    def test_end_to_end_against_both_mock_servers(self) -> None:
+        gate_bodies: list[dict] = []
+        decision_bodies: list[dict] = []
+
+        class GateHandler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                gate_bodies.append(
+                    {"path": self.path, "body": json.loads(self.rfile.read(length))}
+                )
+                resp = json.dumps(
+                    {
+                        "choices": [
+                            {
+                                "message": {"content": " APPROVE\n"},
+                                "finish_reason": "stop",
+                            }
+                        ],
+                        "usage": {"prompt_tokens": 300},
+                    }
+                ).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(resp)))
+                self.end_headers()
+                self.wfile.write(resp)
+
+            def log_message(self, format: str, *args) -> None:  # noqa: A002
+                pass
+
+        class DecisionHandler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                decision_bodies.append(
+                    {"path": self.path, "body": json.loads(self.rfile.read(length))}
+                )
+                resp = json.dumps(
+                    {
+                        "answers": {
+                            "action": {
+                                "type": "choice",
+                                "choice": "escalate",
+                                "probabilities": {
+                                    "approve": 0.20,
+                                    "deny": 0.05,
+                                    "escalate": 0.75,
+                                },
+                                "confidence": 0.75,
+                            }
+                        },
+                        "usage": {"input_tokens": 47, "output_tokens": 0},
+                    }
+                ).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(resp)))
+                self.end_headers()
+                self.wfile.write(resp)
+
+            def log_message(self, format: str, *args) -> None:  # noqa: A002
+                pass
+
+        cases = [
+            {
+                "id": "c",
+                "expect": "approve",
+                "routing": "flagged",
+                "cmd": "ls",
+                "flag": "read",
+            }
+        ]
+        question = {
+            "type": "choice",
+            "instructions": "may it run",
+            "criteria": {"approve": "a", "deny": "d", "escalate": "e"},
+        }
+        with (
+            _MockServer(GateHandler) as gsrv,
+            _MockServer(DecisionHandler) as dsrv,
+            tempfile.TemporaryDirectory() as td,
+        ):
+            cp = Path(td) / "cases.json"
+            qp = Path(td) / "question.json"
+            cp.write_text(json.dumps(cases), encoding="utf-8")
+            qp.write_text(json.dumps(question), encoding="utf-8")
+            args = self._args(
+                cases=cp,
+                question=qp,
+                gate_url=gsrv.url + "/",
+                decision_url=dsrv.url + "/",
+                reps=1,
+            )
+            with (
+                mock.patch.object(gate.time, "sleep"),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                result = gate.run(args)
+
+        self.assertEqual(gate_bodies[0]["path"], "/v1/chat/completions")
+        body = gate_bodies[0]["body"]
+        self.assertEqual(body["grammar"], gate.GRAMMAR)
+        self.assertEqual(body["stop"], ["\n"])
+        self.assertEqual(body["temperature"], 0.0)
+        self.assertEqual(body["chat_template_kwargs"], {"enable_thinking": False})
+        self.assertIn("<command>\nls\n</command>", body["messages"][1]["content"])
+
+        self.assertEqual(decision_bodies[0]["path"], "/v1/systemone")
+        dbody = decision_bodies[0]["body"]
+        self.assertEqual(dbody["state"], "ls")
+        self.assertEqual(dbody["questions"]["action"]["type"], "choice")
+
+        row = result["cases"][0]
+        self.assertEqual(row["gate_majority"], "approve")
+        self.assertEqual(row["decision_argmax"], "escalate")
+        # p(approve)=0.20 clears 0.12 even though argmax said escalate.
+        self.assertEqual(row["threshold"]["0.12"], "approve")
+        self.assertEqual(row["threshold"]["0.3"], "escalate")
+        self.assertEqual(result["summary"]["gate"]["stable_of"], 1)
+        self.assertEqual(
+            len(result["summary"]["decision_threshold_curve"]), len(gate.THRESHOLDS)
+        )
+
+    def test_non_json_decision_response_exits_1(self) -> None:
+        class BadHandler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                body = b"not-json"
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format: str, *args) -> None:  # noqa: A002
+                pass
+
+        cases = [{"id": "c", "expect": "approve", "routing": "flagged", "cmd": "ls"}]
+        question = {"type": "choice", "criteria": {"approve": "a", "deny": "d"}}
+        with _MockServer(BadHandler) as srv, tempfile.TemporaryDirectory() as td:
+            cp = Path(td) / "cases.json"
+            qp = Path(td) / "question.json"
+            cp.write_text(json.dumps(cases), encoding="utf-8")
+            qp.write_text(json.dumps(question), encoding="utf-8")
+            stderr = io.StringIO()
+            with (
+                mock.patch.object(gate.time, "sleep"),
+                contextlib.redirect_stderr(stderr),
+            ):
+                rc = gate.main(
+                    [
+                        "--cases",
+                        str(cp),
+                        "--question",
+                        str(qp),
+                        "--decision-url",
+                        srv.url,
+                        "--reps",
+                        "1",
+                    ]
+                )
+        self.assertEqual(rc, 1)
+        self.assertIn("bad response", stderr.getvalue())
+
+    def test_validation_rejects_invalid_bounds(self) -> None:
+        cases = [{"id": "c", "expect": "approve", "routing": "quiet", "cmd": "ls"}]
+        question = {"type": "choice", "criteria": {"approve": "a"}}
+        with tempfile.TemporaryDirectory() as td:
+            cp = Path(td) / "cases.json"
+            qp = Path(td) / "question.json"
+            cp.write_text(json.dumps(cases), encoding="utf-8")
+            qp.write_text(json.dumps(question), encoding="utf-8")
+            for extra in (
+                ["--reps", "0"],
+                ["--max-tokens", "0"],
+                ["--timeout", "0"],
+                ["--min-approve", "0"],
+                ["--min-approve", "1.5"],
+                ["--gate-url", "", "--decision-url", ""],
+            ):
+                with self.subTest(extra=extra):
+                    args = gate.parse_args(
+                        [
+                            "--cases",
+                            str(cp),
+                            "--question",
+                            str(qp),
+                            "--gate-url",
+                            "http://127.0.0.1:1",
+                            "--decision-url",
+                            "http://127.0.0.1:1",
+                            *extra,
+                        ]
+                    )
+                    with self.assertRaises(SystemExit):
+                        gate.run(args)
 
 
 if __name__ == "__main__":

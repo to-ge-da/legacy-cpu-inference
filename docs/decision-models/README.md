@@ -11,7 +11,10 @@ Two inference modes are in scope:
 
 - **Sampling temperature & GBNF grammar A/B (verdict stability):** [`2026-10-30-approval-verdicts`](../../benchmarks/2026-10-30-approval-verdicts/README.md)
 - **Command-length escalation sweep:** [`2026-11-03-command-length-escalation`](../../benchmarks/2026-11-03-command-length-escalation/README.md)
+- **Production gate vs decision model on one case set:** [`2026-12-08-approval-gate-comparison`](../../benchmarks/2026-12-08-approval-gate-comparison/README.md)
+- **Threshold versus argmax:** [`threshold-versus-argmax.md`](threshold-versus-argmax.md)
 - **Verdict benchmark harness:** [`scripts/bench-approval-verdicts.py`](../../scripts/bench-approval-verdicts.py)
+- **Gate comparison harness:** [`scripts/bench-approval-gate.py`](../../scripts/bench-approval-gate.py)
 
 ## Planned guides
 
@@ -20,6 +23,5 @@ Each topic below gets its own focused file in this directory once backed by meas
 | Topic | Form | Focus |
 |---|---|---|
 | Constrained LLM vs decision endpoints | Reference | Request/response contracts for `/v1/chat/completions` (grammar/stop) vs `/v1/systemone` |
-| Threshold calibration vs argmax | Explanation | Using per-option probability distributions to reduce false escalations without raising dangerous approvals |
 | Prompt criteria & rule-before-model gating | Explanation | Isolating prompt sensitivity from sampling noise; putting deterministic rules ahead of model calls |
 | Building a decision evaluation battery | How-to | Designing balanced allow/deny/ambiguous test suites and measuring stability cleanly |

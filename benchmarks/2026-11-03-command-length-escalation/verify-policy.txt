@@ -1,0 +1,5 @@
+# Post-policy verification, 2026-11-03, after setting approvals.smart_policy
+# Same benign heredoc sizes that escalated before the policy; verbatim stdout.
+policy loaded: True
+lines=120 chars=1742 -> approve (47.3s)
+lines=160 chars=2382 -> approve (76.0s)

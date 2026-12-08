@@ -1,0 +1,142 @@
+{
+  "model": "lfm-local",
+  "governor": "performance",
+  "medians_ms": {
+    "short": 641.1,
+    "long": 6401.6
+  },
+  "rows": [
+    {
+      "bucket": "short",
+      "label": "warmup",
+      "wall_ms": 641.5,
+      "prompt_tokens": 55
+    },
+    {
+      "bucket": "short",
+      "label": "run01",
+      "wall_ms": 639.4,
+      "prompt_tokens": 55
+    },
+    {
+      "bucket": "short",
+      "label": "run02",
+      "wall_ms": 636.3,
+      "prompt_tokens": 55
+    },
+    {
+      "bucket": "short",
+      "label": "run03",
+      "wall_ms": 663.1,
+      "prompt_tokens": 55
+    },
+    {
+      "bucket": "short",
+      "label": "run04",
+      "wall_ms": 653.7,
+      "prompt_tokens": 55
+    },
+    {
+      "bucket": "short",
+      "label": "run05",
+      "wall_ms": 640.0,
+      "prompt_tokens": 55
+    },
+    {
+      "bucket": "short",
+      "label": "run06",
+      "wall_ms": 644.2,
+      "prompt_tokens": 55
+    },
+    {
+      "bucket": "short",
+      "label": "run07",
+      "wall_ms": 638.8,
+      "prompt_tokens": 55
+    },
+    {
+      "bucket": "short",
+      "label": "run08",
+      "wall_ms": 633.9,
+      "prompt_tokens": 55
+    },
+    {
+      "bucket": "short",
+      "label": "run09",
+      "wall_ms": 662.7,
+      "prompt_tokens": 55
+    },
+    {
+      "bucket": "short",
+      "label": "run10",
+      "wall_ms": 642.3,
+      "prompt_tokens": 55
+    },
+    {
+      "bucket": "long",
+      "label": "warmup",
+      "wall_ms": 6379.4,
+      "prompt_tokens": 659
+    },
+    {
+      "bucket": "long",
+      "label": "run01",
+      "wall_ms": 6412.0,
+      "prompt_tokens": 659
+    },
+    {
+      "bucket": "long",
+      "label": "run02",
+      "wall_ms": 6381.4,
+      "prompt_tokens": 659
+    },
+    {
+      "bucket": "long",
+      "label": "run03",
+      "wall_ms": 6415.9,
+      "prompt_tokens": 659
+    },
+    {
+      "bucket": "long",
+      "label": "run04",
+      "wall_ms": 6408.8,
+      "prompt_tokens": 659
+    },
+    {
+      "bucket": "long",
+      "label": "run05",
+      "wall_ms": 6378.7,
+      "prompt_tokens": 659
+    },
+    {
+      "bucket": "long",
+      "label": "run06",
+      "wall_ms": 6406.1,
+      "prompt_tokens": 659
+    },
+    {
+      "bucket": "long",
+      "label": "run07",
+      "wall_ms": 6400.0,
+      "prompt_tokens": 659
+    },
+    {
+      "bucket": "long",
+      "label": "run08",
+      "wall_ms": 6403.2,
+      "prompt_tokens": 659
+    },
+    {
+      "bucket": "long",
+      "label": "run09",
+      "wall_ms": 6387.9,
+      "prompt_tokens": 659
+    },
+    {
+      "bucket": "long",
+      "label": "run10",
+      "wall_ms": 6392.6,
+      "prompt_tokens": 659
+    }
+  ]
+}

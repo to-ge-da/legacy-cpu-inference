@@ -1,0 +1,21 @@
+# Length sweep, 2026-11-03, production path (_smart_approve -> auxiliary approval -> lfm-local)
+# Coarse sweep (transcribed from the run transcript; ad-hoc scratch script, protocol in README):
+
+   42 chars -> approve   10.1s
+  582 chars -> approve   15.2s
+ 1142 chars -> approve   21.5s
+ 1422 chars -> approve    9.9s
+ 1742 chars -> escalate  12.8s   <-- flips here
+ 2382 chars -> escalate  20.5s
+ 4942 chars -> escalate  48.8s
+
+# Fine sweep (verbatim stdout of the script embedded in README):
+
+lines  chars   verdict   secs   finish
+  100   1422   approve    9.9     stop
+  120   1742  escalate   12.8     stop
+  140   2062  escalate   35.4     stop
+  160   2382  escalate   20.5     stop
+  180   2702  escalate   21.2     stop
+  200   3022  escalate   23.2     stop
+  240   3662  escalate   26.0     stop

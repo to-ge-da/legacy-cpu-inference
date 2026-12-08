@@ -1,0 +1,55 @@
+# Dev/CI tooling for this repo (install with: mise install).
+[tools]
+actionlint = "1.7.12"
+gitleaks = "8.24.2"
+lychee = "0.24.2"
+pinact = "5.0.0"
+ruff = "0.14.0"
+rumdl = "0.2.78"
+shellcheck = "0.11.0"
+shfmt = "3.14.1"
+zizmor = "1.30.1"
+
+[tasks.lint]
+description = "Lint and format-check shell and Python scripts"
+run = [
+  "find scripts -type f -name '*.sh' -exec shellcheck -x {} +",
+  "shfmt -d -i 2 -ci scripts/",
+  "find scripts -type f -name '*.py' -exec python3 -m py_compile {} +",
+  "ruff check scripts/",
+  "ruff format --check scripts/",
+]
+
+[tasks.test]
+description = "Run shell unit/smoke tests and Python unit tests"
+run = [
+  "bash scripts/tests/test-llama-unit.sh",
+  "bash scripts/tests/test-governor-unit.sh",
+  "bash scripts/tests/test-smoke.sh",
+  "python3 scripts/tests/test_bench_unit.py -v",
+]
+
+[tasks.recipes]
+description = "Validate repo contract, setups, benchmarks, markdown, and internal links"
+run = [
+  "python3 scripts/tests/test_repo_contract.py -v",
+  "rumdl check .",
+  "lychee --offline --no-progress '**/*.md'",
+]
+
+[tasks.security]
+description = "Scan for secrets and audit GitHub Actions workflows"
+run = [
+  "gitleaks git --redact --no-banner .",
+  "actionlint",
+  "zizmor --offline --strict-collection .github",
+  "pinact run --fix=false --no-api",
+]
+
+[tasks.links]
+description = "Check external Markdown links online"
+run = "lychee --no-progress '**/*.md'"
+
+[tasks.check]
+description = "Run all local CI checks"
+depends = ["lint", "test", "recipes", "security"]

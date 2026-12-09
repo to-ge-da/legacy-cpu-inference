@@ -454,8 +454,12 @@ class TestBenchApprovalGate(unittest.TestCase):
         self.assertEqual(gate.apply_threshold(probs, 0.12), "deny")
 
     def test_threshold_approves_when_argmax_would_escalate(self) -> None:
-        # This is the gain over argmax: choice escalate, approve clears 0.12.
-        probs = {"approve": 0.36, "deny": 0.29, "escalate": 0.35}
+        # Measured case H10 from the 2026-12-08 battery: escalate 0.4765 is the
+        # argmax, approve 0.3721 still clears 0.12. This is the only case in
+        # that set where the two rules disagree, and the whole gain over argmax.
+        probs = {"approve": 0.3721, "deny": 0.1514, "escalate": 0.4765}
+        argmax = max(probs.items(), key=lambda kv: kv[1])[0]
+        self.assertEqual(argmax, "escalate")
         self.assertEqual(gate.apply_threshold(probs, 0.12), "approve")
         self.assertEqual(gate.apply_threshold(probs, 0.40), "escalate")
 

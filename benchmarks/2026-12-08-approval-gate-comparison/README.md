@@ -14,7 +14,7 @@
 
 Which gate should decide a flagged shell command on this host: the deployed one (a text model under a GBNF grammar, read as argmax), or a decision endpoint that returns a probability per option and is read through a threshold?
 
-Every previous run on this host measured one arm. The 2026-10-30 and 2026-11-03 runs measured the gate on a synthetic 34-case set; the 2026-11-15 run measured the decision endpoint on a 56-case set with one pass per case and never compared the two. This run puts both arms on the same 56 cases with 5 repetitions each, and adds the route both earlier runs left out: the pattern detectors that decide whether a model is asked at all.
+Every previous run on this host measured one arm. The 2026-10-30 and 2026-11-03 runs measured the gate on a synthetic 34-case set; an earlier decision-endpoint pass used this same 56-case set with one repetition per case and never compared the two arms. This run puts both arms on the same 56 cases with 5 repetitions each, and adds the route both earlier runs left out: the pattern detectors that decide whether a model is asked at all.
 
 ## Fixed protocol
 

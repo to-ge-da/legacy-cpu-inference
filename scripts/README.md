@@ -10,6 +10,7 @@ All executable code in this repository lives under `scripts/` (one script per fi
 | [`llama-governor.sh`](llama-governor.sh) | Inspect and switch Linux CPU frequency governors and report clocks |
 | [`bench-prefill.py`](bench-prefill.py) | Measure CPU prefill latency against an OpenAI-compatible `llama-server` |
 | [`bench-approval-verdicts.py`](bench-approval-verdicts.py) | Measure smart-approval verdict stability against a `llama-server` |
+| [`bench-approval-gate.py`](bench-approval-gate.py) | Compare the production approval gate against a decision-model endpoint, including the detector route for commands no model sees |
 
 Shared helpers live in `scripts/lib/` (e.g. `scripts/lib/ui.sh`). Automated tests live in `scripts/tests/`:
 

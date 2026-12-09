@@ -9,6 +9,7 @@ Fixed-protocol measurement records for LLM generation and decision inference. Ev
 | 2026-10-13 | `llm` | CPU governor A/B (ondemand vs performance) prefill latency | [i5-4570 DDR3](../llama/setups/i5-4570-ddr3.md) | LFM2.5-1.2B-Instruct-QAD-Q4_0.gguf | No measurable difference; keep ondemand | [2026-10-13-governor-ab](2026-10-13-governor-ab/) |
 | 2026-10-30 | `decision` | Smart-approval verdict stability (temperature 0 vs 0.3, grammar on/off) | [i5-4570 DDR3](../llama/setups/i5-4570-ddr3.md) | LFM3-1.7B-QAD-Q4_0.gguf | Temperature 0.3 destabilises 3 cases and doubles escalations; grammar irrelevant; set temperature 0 | [2026-10-30-approval-verdicts](2026-10-30-approval-verdicts/) |
 | 2026-11-03 | `decision` | Smart-approval escalation by command length (benign heredoc sweep) | [i5-4570 DDR3](../llama/setups/i5-4570-ddr3.md) | LFM3-1.7B-QAD-Q4_0.gguf | Verdict flips approve->escalate between 1422 and 1742 chars on identical intent; a smart_policy rule flips both sizes back | [2026-11-03-command-length-escalation](2026-11-03-command-length-escalation/) |
+| 2026-12-08 | `decision` | Production gate vs decision endpoint on one 56-case set, detector routing included | [i5-4570 DDR3](../llama/setups/i5-4570-ddr3.md) | LFM3-1.7B-QAD-Q4_0.gguf vs d1-2B-Q8_0.gguf | Gate refuses 11/13 flagged safe cases; the detector approves 10/26 dangerous cases before any model runs; within the flagged pool the decision arm cuts refusals 11/13->4/13 at ~19x median latency | [2026-12-08-approval-gate-comparison](2026-12-08-approval-gate-comparison/) |
 
 ## Benchmark format
 

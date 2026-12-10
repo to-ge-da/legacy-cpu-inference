@@ -1386,7 +1386,7 @@ mise_llama_server_bin() {
     case "${id}" in
       '' | *[!0-9]*) continue ;;
     esac
-    if (( id > best_id )); then
+    if ((id > best_id)); then
       best_id="${id}"
       best="${dir}llama-server"
     fi

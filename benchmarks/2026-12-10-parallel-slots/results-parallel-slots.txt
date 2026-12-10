@@ -1,0 +1,69 @@
+# Raw transcript — parallel slots A/B (2026-12-10)
+
+Engine: llama.cpp llama-server build 12359. Model: LFM3-1.7B-QAD-Q4_0.gguf (Q4_0).
+Host: Intel i5-4570, governor ondemand, idle (load ~0.25).
+Endpoint: ${LLAMA_BASE}/v1/chat/completions. Payload: see README.md Command section.
+
+## Baseline: -c 8192 -np 1 (in service before the change)
+
+Single request, first call of the day (cold cache), then two warm reps:
+
+```
+rep1 http=200 total=1.349388s
+rep2 http=200 total=0.237298s
+rep3 http=200 total=0.247269s
+```
+
+Volley of 4 sequential requests (queueing on the single slot, warm cache, n=1):
+
+```
+req1 total=0.245107s
+req2 total=0.516720s
+req4 total=0.750693s
+req3 total=1.028591s
+```
+
+## Candidate: -c 16384 -np 2 (in service after the change)
+
+Warmup request, then single-request latency (3 reps):
+
+```
+warmup time=0.248855
+rep1 time=0.251631
+rep2 time=0.243101
+rep3 time=0.260313
+```
+
+Informal first volley of 4 concurrent requests (2 slots):
+
+```
+req1 time=0.396220
+req4 time=0.397439
+req3 time=0.763337
+req2 time=0.766797
+```
+
+Formal battery, 3 volleys of 4 concurrent requests (2 slots):
+
+```
+=== 3 volleys of 4 concurrent (2 slots) ===
+rep1 req3 time=0.392794
+rep1 req4 time=0.531864
+rep1 req1 time=0.841191
+rep1 req2 time=0.893307
+rep2 req1 time=0.398450
+rep2 req2 time=0.532513
+rep2 req4 time=0.846144
+rep2 req3 time=0.897203
+rep3 req1 time=0.406199
+rep3 req3 time=0.529783
+rep3 req2 time=0.852436
+rep3 req4 time=0.904435
+```
+
+## Post-change server state (GET /slots)
+
+```
+total_slots: 2
+slots: [(0, 8192), (1, 8192)]
+```

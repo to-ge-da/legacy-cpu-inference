@@ -63,7 +63,7 @@ seq 1 4 | xargs -P4 -I{} sh -c \
 
 ## Decision
 
-Run the server with `-c 16384 -np 2` (each slot keeps 8192 context). In `llama.cpp` `-c` is the total context divided across slots, so `-c` must grow with `-np`; on this host the doubled KV cache is small next to the ~1 GB model and observed free RAM. The in-service unit script is versioned at [`scripts/llama-server.sh`](../../scripts/llama-server.sh).
+Run the server with `-c 16384 -np 2` (each slot keeps 8192 context). In `llama.cpp` `-c` is the total context divided across slots, so `-c` must grow with `-np`; on this host the doubled KV cache is small next to the ~1 GB model and observed free RAM. The in-service unit is installed by [`scripts/llama.sh`](../../scripts/llama.sh) `service`, which records these flags in the unit's `ExecStart=`.
 
 ## Not measured
 

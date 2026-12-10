@@ -83,8 +83,7 @@ All executable scripts live in [`scripts/`](scripts/README.md) and support `-h` 
 
 | Script | Default / Mode | Description |
 |---|---|---|
-| [`llama.sh`](scripts/llama.sh) | `check` (read-only) | Check host readiness, install `llama.cpp` via `mise`, download GGUF models |
-| [`llama-server.sh`](scripts/llama-server.sh) | ExecStart target | Run `llama-server` with the recorded i5-4570 DDR3 setup flags as the `llama-server` systemd --user unit |
+| [`llama.sh`](scripts/llama.sh) | `check` (read-only) | Check host readiness, install `llama.cpp` via `mise`, download GGUF models, install a model-serving systemd --user unit (`service`) |
 | [`llama-governor.sh`](scripts/llama-governor.sh) | `status` (read-only) | Inspect, switch, and revert Linux CPU frequency governors and report clocks |
 | [`bench-prefill.py`](scripts/bench-prefill.py) | CLI client | Measure prefill latency across prompt-size buckets against `llama-server` |
 | [`bench-approval-verdicts.py`](scripts/bench-approval-verdicts.py) | CLI client | Measure smart-approval verdict stability and latency against `llama-server` |

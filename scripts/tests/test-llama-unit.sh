@@ -505,5 +505,19 @@ parse_args service
 [[ "${SERVICE_EXTRA_ARGS[*]}" == '' ]] || fail "service without extras should be empty"
 pass "service arg parsing"
 
+# mise_llama_server_bin: highest numeric install wins; non-numeric dirs and
+# installs without an executable llama-server are ignored.
+mise_home="${fx}/mise-home"
+mise_root="${mise_home}/.local/share/mise/installs/llama-cpp"
+mkdir -p "${mise_root}/100" "${mise_root}/99" "${mise_root}/abc"
+printf '#!/bin/sh\nexit 0\n' >"${mise_root}/100/llama-server"
+chmod +x "${mise_root}/100/llama-server"
+: >"${mise_root}/99/llama-server"
+HOME="${mise_home}"
+[[ "$(mise_llama_server_bin)" == "${mise_root}/100/llama-server" ]] || fail "mise bin pick: $(mise_llama_server_bin)"
+HOME="${fx}/empty-home5"
+[[ "$(mise_llama_server_bin)" == '' ]] || fail "mise bin pick should be empty on bare home"
+pass "mise_llama_server_bin"
+
 rm -rf "${fx}"
 printf 'all unit tests passed\n'

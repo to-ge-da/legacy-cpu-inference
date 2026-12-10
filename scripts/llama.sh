@@ -1373,6 +1373,28 @@ require_uint() {
   esac
 }
 
+# Highest-numbered mise llama-cpp install that ships llama-server, for shells
+# where `mise which` is unavailable (a non-interactive SSH session without
+# mise on PATH). Prints the path; empty when none exists.
+mise_llama_server_bin() {
+  local dir id best="" best_id=-1
+  [[ -n "${HOME:-}" ]] || return 0
+  for dir in "${HOME}"/.local/share/mise/installs/llama-cpp/*/; do
+    [[ -d "${dir}" && -x "${dir}llama-server" ]] || continue
+    id="${dir%/}"
+    id="${id##*/}"
+    case "${id}" in
+      '' | *[!0-9]*) continue ;;
+    esac
+    if (( id > best_id )); then
+      best_id="${id}"
+      best="${dir}llama-server"
+    fi
+  done
+  [[ -n "${best}" ]] && printf '%s\n' "${best}"
+  return 0
+}
+
 # Poll an HTTP endpoint until it answers 2xx; non-zero on timeout. curl is
 # optional at call time (the caller decides whether that is fatal).
 wait_http_ok() {
@@ -1421,6 +1443,9 @@ cmd_service() {
   local bin=""
   if command -v mise >/dev/null 2>&1; then
     bin="$(mise which llama-server 2>/dev/null || true)"
+  fi
+  if [[ -z "${bin}" ]]; then
+    bin="$(mise_llama_server_bin)"
   fi
   if [[ -z "${bin}" ]]; then
     bin="$(command -v llama-server 2>/dev/null || true)"

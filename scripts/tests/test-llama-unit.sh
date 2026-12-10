@@ -393,9 +393,10 @@ chmod +x "${HOME}/svc/run.sh"
 PATH="${sysctl_bin}:/usr/bin:/bin"
 hash -r 2>/dev/null || true
 detect_deployed_llama
-[[ "${LLAMA_DEPLOYED_UNIT}" == "llama-server.service" ]] || fail "deployed unit: ${LLAMA_DEPLOYED_UNIT}"
-[[ "${LLAMA_DEPLOYED_BIN}" == "${svc_root}/llama-server" ]] || fail "deployed bin: ${LLAMA_DEPLOYED_BIN}"
-[[ "${LLAMA_DEPLOYED_BUILD}" == "12359" ]] || fail "deployed build: ${LLAMA_DEPLOYED_BUILD}"
+[[ "${#LLAMA_DEPLOYED_UNITS[@]}" -eq 1 ]] || fail "one match expected: ${LLAMA_DEPLOYED_UNITS[*]}"
+[[ "${LLAMA_DEPLOYED_UNITS[0]}" == "llama-server.service" ]] || fail "deployed unit: ${LLAMA_DEPLOYED_UNITS[0]}"
+[[ "${LLAMA_DEPLOYED_BINS[0]}" == "${svc_root}/llama-server" ]] || fail "deployed bin: ${LLAMA_DEPLOYED_BINS[0]}"
+[[ "${LLAMA_DEPLOYED_BUILDS[0]}" == "12359" ]] || fail "deployed build: ${LLAMA_DEPLOYED_BUILDS[0]}"
 
 # non-mise direct exec -> unit and bin reported, build unknown
 nonmise_bin="${HOME}/svc/plain/llama-server"
@@ -414,9 +415,40 @@ fi
 exit 1
 EOF
 detect_deployed_llama
-[[ "${LLAMA_DEPLOYED_UNIT}" == "plain.service" ]] || fail "plain unit: ${LLAMA_DEPLOYED_UNIT}"
-[[ "${LLAMA_DEPLOYED_BIN}" == "${nonmise_bin}" ]] || fail "plain bin: ${LLAMA_DEPLOYED_BIN}"
-[[ -z "${LLAMA_DEPLOYED_BUILD}" ]] || fail "plain build should be empty"
+[[ "${#LLAMA_DEPLOYED_UNITS[@]}" -eq 1 ]] || fail "one match expected: ${LLAMA_DEPLOYED_UNITS[*]}"
+[[ "${LLAMA_DEPLOYED_UNITS[0]}" == "plain.service" ]] || fail "plain unit: ${LLAMA_DEPLOYED_UNITS[0]}"
+[[ "${LLAMA_DEPLOYED_BINS[0]}" == "${nonmise_bin}" ]] || fail "plain bin: ${LLAMA_DEPLOYED_BINS[0]}"
+[[ -z "${LLAMA_DEPLOYED_BUILDS[0]}" ]] || fail "plain build should be empty"
+
+# two matching units -> both collected in list-unit-files order (one direct
+# exec, one wrapper); shebangless binaries, as real llama-server installs are
+new_build_root="${HOME}/.local/share/mise/installs/llama-cpp/13132"
+mkdir -p "${new_build_root}"
+printf 'binary-stub\n' >"${new_build_root}/llama-server"
+chmod +x "${new_build_root}/llama-server"
+cat >"${sysctl_bin}/systemctl" <<EOF
+#!/bin/sh
+if [ "\$1" = "--user" ] && [ "\$2" = "list-unit-files" ]; then
+  printf '%s\n' "d1-server.service enabled enabled" "llama-server.service enabled enabled" "web.service enabled enabled"
+  exit 0
+fi
+if [ "\$1" = "--user" ] && [ "\$2" = "cat" ] && [ "\$3" = "d1-server.service" ]; then
+  printf '%s\n' "[Service]" "ExecStart=${new_build_root}/llama-server --port 8081"
+  exit 0
+fi
+if [ "\$1" = "--user" ] && [ "\$2" = "cat" ] && [ "\$3" = "llama-server.service" ]; then
+  printf '%s\n' "[Service]" "ExecStart=%h/svc/run.sh --port 8080"
+  exit 0
+fi
+exit 1
+EOF
+detect_deployed_llama
+[[ "${#LLAMA_DEPLOYED_UNITS[@]}" -eq 2 ]] || fail "two matches expected: ${LLAMA_DEPLOYED_UNITS[*]}"
+[[ "${LLAMA_DEPLOYED_UNITS[0]}" == "d1-server.service" ]] || fail "first unit order: ${LLAMA_DEPLOYED_UNITS[*]}"
+[[ "${LLAMA_DEPLOYED_UNITS[1]}" == "llama-server.service" ]] || fail "second unit order: ${LLAMA_DEPLOYED_UNITS[*]}"
+[[ "${LLAMA_DEPLOYED_BINS[0]}" == "${new_build_root}/llama-server" ]] || fail "direct bin: ${LLAMA_DEPLOYED_BINS[0]}"
+[[ "${LLAMA_DEPLOYED_BINS[1]}" == "${svc_root}/llama-server" ]] || fail "wrapper bin: ${LLAMA_DEPLOYED_BINS[1]}"
+[[ "${LLAMA_DEPLOYED_BUILDS[0]}" == "13132" && "${LLAMA_DEPLOYED_BUILDS[1]}" == "12359" ]] || fail "both builds resolved: ${LLAMA_DEPLOYED_BUILDS[*]}"
 
 # no user unit execs llama-server -> all deployed fields stay empty
 cat >"${sysctl_bin}/systemctl" <<EOF
@@ -432,9 +464,9 @@ fi
 exit 1
 EOF
 detect_deployed_llama
-[[ -z "${LLAMA_DEPLOYED_UNIT}" ]] || fail "no-unit should stay empty: ${LLAMA_DEPLOYED_UNIT}"
-[[ -z "${LLAMA_DEPLOYED_BIN}" ]] || fail "no-unit bin should stay empty"
-[[ -z "${LLAMA_DEPLOYED_BUILD}" ]] || fail "no-unit build should stay empty"
+[[ "${#LLAMA_DEPLOYED_UNITS[@]}" -eq 0 ]] || fail "no-unit should stay empty: ${LLAMA_DEPLOYED_UNITS[*]}"
+[[ "${#LLAMA_DEPLOYED_BINS[@]}" -eq 0 ]] || fail "no-unit bins should stay empty"
+[[ "${#LLAMA_DEPLOYED_BUILDS[@]}" -eq 0 ]] || fail "no-unit builds should stay empty"
 pass "detect_deployed_llama"
 
 # setup names the explicit @latest selection, dry-run and real (issue #24)

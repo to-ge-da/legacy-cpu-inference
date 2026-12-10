@@ -66,12 +66,12 @@ DISK_TRAN=""
 GLIBC_VERSION=""
 CURL_BIN=""
 LLAMA_BUILT="no"
-LLAMA_BIN=""            # resolved llama.cpp binary that --version is read from
-LLAMA_BUILD_ID=""       # numeric build from --version ("" when unknown)
-LLAMA_SOURCE=""         # mise | curl | PATH
-LLAMA_DEPLOYED_UNIT=""  # systemd user unit that execs llama-server ("" when none)
-LLAMA_DEPLOYED_BIN=""   # binary the unit execs (wrapper-resolved)
-LLAMA_DEPLOYED_BUILD="" # numeric llama.cpp build from the install path ("" when unknown)
+LLAMA_BIN=""             # resolved llama.cpp binary that --version is read from
+LLAMA_BUILD_ID=""        # numeric build from --version ("" when unknown)
+LLAMA_SOURCE=""          # mise | curl | PATH
+LLAMA_DEPLOYED_UNITS=()  # systemd user units that exec llama-server (empty when none)
+LLAMA_DEPLOYED_BINS=()   # binaries the units exec (wrapper-resolved)
+LLAMA_DEPLOYED_BUILDS=() # numeric llama.cpp builds from install paths ("" when unknown)
 # Detected GPUs: each entry is "mark|value" for ui_row (value already formatted).
 GPU_ROWS=()
 
@@ -394,14 +394,15 @@ llama_build_from_bin() {
   return 0
 }
 
-# Detect the llama-server binary a systemd --user unit execs, if any.
-# Sets LLAMA_DEPLOYED_UNIT / LLAMA_DEPLOYED_BIN / LLAMA_DEPLOYED_BUILD; all
-# stay empty when no user unit execs one. Follows one wrapper-script level
-# and stops at the first unit that matches. Read-only: list-unit-files + cat.
+# Detect every systemd --user unit that execs a llama-server binary, directly
+# or through one wrapper-script level. Appends one entry per matching unit to
+# the parallel arrays LLAMA_DEPLOYED_UNITS / LLAMA_DEPLOYED_BINS /
+# LLAMA_DEPLOYED_BUILDS, in list-unit-files order; all stay empty when no
+# user unit execs one. Read-only: list-unit-files + cat.
 detect_deployed_llama() {
-  LLAMA_DEPLOYED_UNIT=""
-  LLAMA_DEPLOYED_BIN=""
-  LLAMA_DEPLOYED_BUILD=""
+  LLAMA_DEPLOYED_UNITS=()
+  LLAMA_DEPLOYED_BINS=()
+  LLAMA_DEPLOYED_BUILDS=()
   command -v systemctl >/dev/null 2>&1 || return 0
   local unit cat_text exec_line cand wtext wbin
   while IFS= read -r unit; do
@@ -423,10 +424,10 @@ detect_deployed_llama() {
       # One name contract for direct execs and wrapper targets alike: the
       # unit must exec a binary literally named llama-server.
       [[ "$(basename "${cand}")" == "llama-server" ]] || continue
-      LLAMA_DEPLOYED_UNIT="${unit}"
-      LLAMA_DEPLOYED_BIN="${cand}"
-      LLAMA_DEPLOYED_BUILD="$(llama_build_from_bin "${cand}" || true)"
-      return 0
+      LLAMA_DEPLOYED_UNITS+=("${unit}")
+      LLAMA_DEPLOYED_BINS+=("${cand}")
+      LLAMA_DEPLOYED_BUILDS+=("$(llama_build_from_bin "${cand}" || true)")
+      break
     done < <(execstart_bin_candidates "${exec_line}")
   done < <(systemctl --user list-unit-files --type=service --no-legend 2>/dev/null || true)
   return 0
@@ -1150,17 +1151,23 @@ cmd_check() {
     ui_row no "llama" "not found -> ./scripts/llama.sh setup"
   fi
 
-  if [[ -n "${LLAMA_DEPLOYED_UNIT}" ]]; then
-    if build_below_minimum "${LLAMA_DEPLOYED_BUILD}" "${LLAMA_MIN_BUILD}"; then
-      CHECK_FAILED=1
-      ui_row no "service" "${LLAMA_DEPLOYED_UNIT} -> llama-cpp build ${LLAMA_DEPLOYED_BUILD} < minimum ${LLAMA_MIN_BUILD} -> upgrade to build ${LLAMA_MIN_BUILD} or newer"
-    elif [[ -n "${LLAMA_DEPLOYED_BUILD}" ]]; then
-      ui_row ok "service" "${LLAMA_DEPLOYED_UNIT} -> llama-cpp build ${LLAMA_DEPLOYED_BUILD}"
-    else
-      ui_row info "service" "${LLAMA_DEPLOYED_UNIT} -> $(home_display_path "${LLAMA_DEPLOYED_BIN}") (build unknown)"
-    fi
-  else
+  local svc_idx svc_unit svc_bin svc_build
+  if [[ "${#LLAMA_DEPLOYED_UNITS[@]}" -eq 0 ]]; then
     ui_row info "service" "none (no user unit execs llama-server)"
+  else
+    for ((svc_idx = 0; svc_idx < ${#LLAMA_DEPLOYED_UNITS[@]}; svc_idx++)); do
+      svc_unit="${LLAMA_DEPLOYED_UNITS[svc_idx]}"
+      svc_bin="${LLAMA_DEPLOYED_BINS[svc_idx]}"
+      svc_build="${LLAMA_DEPLOYED_BUILDS[svc_idx]}"
+      if build_below_minimum "${svc_build}" "${LLAMA_MIN_BUILD}"; then
+        CHECK_FAILED=1
+        ui_row no "service" "${svc_unit} -> llama-cpp build ${svc_build} < minimum ${LLAMA_MIN_BUILD} -> upgrade to build ${LLAMA_MIN_BUILD} or newer"
+      elif [[ -n "${svc_build}" ]]; then
+        ui_row ok "service" "${svc_unit} -> llama-cpp build ${svc_build}"
+      else
+        ui_row info "service" "${svc_unit} -> $(home_display_path "${svc_bin}") (build unknown)"
+      fi
+    done
   fi
 
   if [[ "${CHECK_FAILED}" -eq 0 ]]; then

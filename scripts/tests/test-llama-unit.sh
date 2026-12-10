@@ -460,5 +460,50 @@ cmd_setup >/dev/null 2>&1 || setup_ec=$?
 [[ "$(cat "${fx}/mise-args.txt")" == "$(printf 'use\n-g\nllama.cpp@latest')" ]] || fail "mise args: $(cat "${fx}/mise-args.txt")"
 pass "setup selects llama.cpp@latest"
 
+# execstart_quote: plain tokens pass through; whitespace/quote/backslash wrap.
+[[ "$(execstart_quote '/opt/llama-server')" == '/opt/llama-server' ]] || fail "quote plain token"
+[[ "$(execstart_quote '-m')" == '-m' ]] || fail "quote flag"
+[[ "$(execstart_quote 'my model.gguf')" == '"my model.gguf"' ]] || fail "quote whitespace"
+[[ "$(execstart_quote 'a"b')" == '"a\"b"' ]] || fail "quote double quote"
+[[ "$(execstart_quote 'a\\b')" == '"a\\\\b"' ]] || fail "quote backslash"
+pass "execstart_quote"
+
+# service_execstart_tokens: ordered argv, optional -t, extras appended.
+tokens_out="$(service_execstart_tokens /bin/llama-server /m.gguf alias 8192 1 '' 127.0.0.1 8080)"
+[[ "${tokens_out}" == "$(printf '/bin/llama-server\n-m\n/m.gguf\n-a\nalias\n-c\n8192\n-np\n1\n--host\n127.0.0.1\n--port\n8080')" ]] || fail "tokens without threads: ${tokens_out}"
+tokens_out="$(service_execstart_tokens /bin/llama-server /m.gguf alias 16384 2 4 0.0.0.0 8080 --swa-full -lv 4)"
+[[ "${tokens_out}" == "$(printf '/bin/llama-server\n-m\n/m.gguf\n-a\nalias\n-c\n16384\n-np\n2\n-t\n4\n--host\n0.0.0.0\n--port\n8080\n--swa-full\n-lv\n4')" ]] || fail "tokens with threads and extras"
+pass "service_execstart_tokens"
+
+# service_unit_text: sections present, execstart embedded verbatim.
+unit_out="$(service_unit_text llama-server probe '/bin/llama-server -m /m.gguf')"
+grep -F -q '[Unit]' <<<"${unit_out}" || fail "unit [Unit]"
+grep -F -q 'Description=llama-server serving probe (installed by llama.sh service)' <<<"${unit_out}" || fail "unit description"
+grep -F -q 'ExecStart=/bin/llama-server -m /m.gguf' <<<"${unit_out}" || fail "unit execstart"
+grep -F -q 'Restart=on-failure' <<<"${unit_out}" || fail "unit restart"
+grep -F -q 'WantedBy=default.target' <<<"${unit_out}" || fail "unit wantedby"
+pass "service_unit_text"
+
+# require_uint: rejects empty, zero, and non-numeric values via usage_err.
+require_uint_err() {
+  (require_uint "$1" "$2") >/dev/null 2>&1
+}
+if require_uint_err '--ctx' ''; then fail "require_uint accepts empty"; fi
+if require_uint_err '--ctx' '0'; then fail "require_uint accepts zero"; fi
+if require_uint_err '--ctx' '8x'; then fail "require_uint accepts non-numeric"; fi
+require_uint '--ctx' '16384' || fail "require_uint should accept a valid integer"
+pass "require_uint"
+
+# service parse: extras after -- land in SERVICE_EXTRA_ARGS; options stick.
+HOME="${fx}/empty-home4"
+parse_args service --model /tmp/m.gguf --ctx 16384 --parallel 2 --threads 4 --host 0.0.0.0 --port 8080 --name myunit --alias al -- --swa-full -lv 4
+[[ "${COMMAND}" == "service" ]] || fail "service command"
+[[ "${SERVICE_MODEL}" == '/tmp/m.gguf' && "${SERVICE_CTX}" == '16384' && "${SERVICE_PARALLEL}" == '2' && "${SERVICE_THREADS}" == '4' ]] || fail "service numeric options"
+[[ "${SERVICE_HOST}" == '0.0.0.0' && "${SERVICE_PORT}" == '8080' && "${SERVICE_NAME}" == 'myunit' && "${SERVICE_ALIAS}" == 'al' ]] || fail "service string options"
+[[ "${SERVICE_EXTRA_ARGS[*]}" == '--swa-full -lv 4' ]] || fail "service extras: ${SERVICE_EXTRA_ARGS[*]}"
+parse_args service
+[[ "${SERVICE_EXTRA_ARGS[*]}" == '' ]] || fail "service without extras should be empty"
+pass "service arg parsing"
+
 rm -rf "${fx}"
 printf 'all unit tests passed\n'

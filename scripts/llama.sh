@@ -39,6 +39,15 @@ MODEL_REPO=""
 MODEL_PATTERN="*.gguf"
 MODEL_DIR=""
 MODEL_DIR_SET=0
+SERVICE_MODEL=""
+SERVICE_NAME="llama-server"
+SERVICE_ALIAS=""
+SERVICE_CTX="8192"
+SERVICE_PARALLEL="1"
+SERVICE_THREADS=""
+SERVICE_HOST="127.0.0.1"
+SERVICE_PORT="8080"
+SERVICE_EXTRA_ARGS=()
 VERDICT="not ready"
 CHECK_FAILED=0
 
@@ -74,6 +83,8 @@ Commands:
   check                       Read-only host readiness report (default)
   setup                       Install llama.cpp with mise (if not already present)
   model <hf-repo> [pattern]   Download GGUF files with the hf CLI
+  service                     Install a systemd --user unit that serves a
+                              GGUF model with llama-server
 
 Options:
   --dir DIR       Model download directory (default: ~/models/<repo-name>)
@@ -81,12 +92,26 @@ Options:
   -q, --quiet     Suppress non-error stdout
   -h, --help      Show this help
 
+Service options:
+  --model PATH    GGUF model file to serve (required)
+  --name NAME     Unit basename without .service (default: llama-server)
+  --alias NAME    API model name (default: model file basename)
+  --ctx N         Total context size (default: 8192)
+  --parallel N    Parallel slots; context is divided across slots (default: 1)
+  --threads N     Decode threads (default: llama.cpp decides)
+  --host ADDR     Bind address (default: 127.0.0.1)
+  --port N        Listen port (default: 8080)
+  Args after --   Passed through to llama-server.
+
 Examples:
   llama.sh check
   llama.sh setup
   llama.sh model org/model-GGUF
   llama.sh model org/model-GGUF '*Q8_0*'
   llama.sh model org/model-GGUF --dir ~/models/custom
+  llama.sh service --model ~/models/org/model.gguf
+  llama.sh service --model ~/models/m.gguf --ctx 16384 --parallel 2 \
+    --host 0.0.0.0 -- --no-reasoning-preserve --swa-full
 EOF
 }
 
@@ -117,6 +142,46 @@ parse_args() {
         MODEL_DIR_SET=1
         shift 2
         ;;
+      --model)
+        [[ $# -ge 2 ]] || usage_err "--model requires a path."
+        SERVICE_MODEL="$2"
+        shift 2
+        ;;
+      --name)
+        [[ $# -ge 2 ]] || usage_err "--name requires a value."
+        SERVICE_NAME="$2"
+        shift 2
+        ;;
+      --alias)
+        [[ $# -ge 2 ]] || usage_err "--alias requires a value."
+        SERVICE_ALIAS="$2"
+        shift 2
+        ;;
+      --ctx)
+        [[ $# -ge 2 ]] || usage_err "--ctx requires a value."
+        SERVICE_CTX="$2"
+        shift 2
+        ;;
+      --parallel)
+        [[ $# -ge 2 ]] || usage_err "--parallel requires a value."
+        SERVICE_PARALLEL="$2"
+        shift 2
+        ;;
+      --threads)
+        [[ $# -ge 2 ]] || usage_err "--threads requires a value."
+        SERVICE_THREADS="$2"
+        shift 2
+        ;;
+      --host)
+        [[ $# -ge 2 ]] || usage_err "--host requires a value."
+        SERVICE_HOST="$2"
+        shift 2
+        ;;
+      --port)
+        [[ $# -ge 2 ]] || usage_err "--port requires a value."
+        SERVICE_PORT="$2"
+        shift 2
+        ;;
       --)
         shift
         positional+=("$@")
@@ -141,6 +206,9 @@ parse_args() {
   case "${COMMAND}" in
     check | setup)
       [[ ${#positional[@]} -eq 1 ]] || usage_err "${COMMAND} takes no positional arguments."
+      ;;
+    service)
+      SERVICE_EXTRA_ARGS=("${positional[@]:1}")
       ;;
     model)
       [[ ${#positional[@]} -ge 2 ]] || usage_err "model requires <hf-repo>."
@@ -1245,12 +1313,222 @@ cmd_model() {
   print_verdict
 }
 
+# --- service (systemd --user unit install) ---
+
+# Quote one token for a systemd ExecStart= line. systemd word-splits the line
+# and honors double quotes, so a token with whitespace, a double quote or a
+# backslash is wrapped and escaped; anything else passes through verbatim.
+execstart_quote() {
+  local token="$1"
+  case "${token}" in
+    *[[:space:]\\\"]*)
+      token="${token//\\/\\\\}"
+      token="${token//\"/\\\"}"
+      printf '"%s"' "${token}"
+      ;;
+    *)
+      printf '%s' "${token}"
+      ;;
+  esac
+}
+
+# ExecStart tokens for the service unit, one per line. Pure: every value is a
+# parameter; positional extras after -- append verbatim.
+service_execstart_tokens() {
+  local bin="$1" model="$2" alias="$3" ctx="$4" parallel="$5"
+  local threads="$6" host="$7" port="$8"
+  shift 8
+  local -a tokens=("${bin}" -m "${model}" -a "${alias}" -c "${ctx}" -np "${parallel}")
+  if [[ -n "${threads}" ]]; then
+    tokens+=(-t "${threads}")
+  fi
+  tokens+=(--host "${host}" --port "${port}")
+  if [[ $# -gt 0 ]]; then
+    tokens+=("$@")
+  fi
+  printf '%s\n' "${tokens[@]}"
+}
+
+# Full unit file text for one llama-server service. Pure.
+service_unit_text() {
+  local name="$1" alias="$2" execstart="$3"
+  cat <<EOF
+[Unit]
+Description=llama-server serving ${alias} (installed by llama.sh service)
+
+[Service]
+ExecStart=${execstart}
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+EOF
+}
+
+require_uint() {
+  local opt="$1" value="$2"
+  case "${value}" in
+    '' | 0 | *[!0-9]*) usage_err "${opt} requires a positive integer." ;;
+  esac
+}
+
+# Poll an HTTP endpoint until it answers 2xx; non-zero on timeout. curl is
+# optional at call time (the caller decides whether that is fatal).
+wait_http_ok() {
+  local url="$1" budget="$2" waited=0
+  command -v curl >/dev/null 2>&1 || return 1
+  until curl -fsS --max-time 2 "${url}" >/dev/null 2>&1; do
+    sleep 1
+    waited=$((waited + 1))
+    [[ "${waited}" -ge "${budget}" ]] && return 1
+  done
+  return 0
+}
+
+# Install or refresh the systemd --user unit that serves one GGUF model with
+# llama-server. Idempotent: an identical unit is left alone; the daemon
+# reloads and the service starts or restarts only when the unit content
+# changed or the service is not running yet. A live health check follows any
+# start or restart.
+cmd_service() {
+  [[ -n "${SERVICE_MODEL}" ]] || usage_err "service requires --model PATH."
+  require_uint "--ctx" "${SERVICE_CTX}"
+  require_uint "--parallel" "${SERVICE_PARALLEL}"
+  if [[ -n "${SERVICE_THREADS}" ]]; then
+    require_uint "--threads" "${SERVICE_THREADS}"
+  fi
+  require_uint "--port" "${SERVICE_PORT}"
+  [[ "${SERVICE_PORT}" -le 65535 ]] || usage_err "--port requires a port between 1 and 65535."
+  case "${SERVICE_NAME}" in
+    '' | *[!A-Za-z0-9_.-]*)
+      usage_err "--name must be a plain unit basename (letters, digits, dot, dash, underscore)."
+      ;;
+  esac
+  if [[ ! -f "${SERVICE_MODEL}" ]]; then
+    die "model file not found: ${SERVICE_MODEL}"
+  fi
+
+  local alias="${SERVICE_ALIAS}"
+  if [[ -z "${alias}" ]]; then
+    alias="$(basename "${SERVICE_MODEL}")"
+    alias="${alias%.[gG][gG][uU][fF]}"
+  fi
+
+  # The unit execs a binary literally named llama-server (the name contract
+  # check relies on), so only that binary resolves here -- not the unified
+  # `llama` from the curl installer.
+  local bin=""
+  if command -v mise >/dev/null 2>&1; then
+    bin="$(mise which llama-server 2>/dev/null || true)"
+  fi
+  if [[ -z "${bin}" ]]; then
+    bin="$(command -v llama-server 2>/dev/null || true)"
+  fi
+  if [[ -z "${bin}" ]]; then
+    ui_banner "llama.cpp service"
+    ui_row "!!" "llama-server" "binary not found"
+    say ""
+    VERDICT="llama-server not installed; run setup first"
+    print_verdict
+    return 1
+  fi
+
+  ui_banner "llama.cpp service"
+  ui_kv "unit" "${SERVICE_NAME}.service"
+  ui_kv "binary" "$(home_display_path "${bin}")"
+  ui_kv "model" "$(home_display_path "${SERVICE_MODEL}")"
+  ui_kv "alias" "${alias}"
+  ui_kv "ctx" "${SERVICE_CTX}"
+  ui_kv "parallel" "${SERVICE_PARALLEL}"
+  if [[ -n "${SERVICE_THREADS}" ]]; then
+    ui_kv "threads" "${SERVICE_THREADS}"
+  fi
+  ui_kv "host" "${SERVICE_HOST}"
+  ui_kv "port" "${SERVICE_PORT}"
+  if [[ ${#SERVICE_EXTRA_ARGS[@]} -gt 0 ]]; then
+    ui_kv "extra" "${SERVICE_EXTRA_ARGS[*]}"
+  fi
+
+  local execstart="" tok
+  while IFS= read -r tok; do
+    [[ -n "${tok}" ]] || continue
+    execstart+="${execstart:+ }$(execstart_quote "${tok}")"
+  done < <(service_execstart_tokens \
+    "${bin}" "${SERVICE_MODEL}" "${alias}" "${SERVICE_CTX}" "${SERVICE_PARALLEL}" \
+    "${SERVICE_THREADS}" "${SERVICE_HOST}" "${SERVICE_PORT}" "${SERVICE_EXTRA_ARGS[@]}")
+
+  local unit_dir="${HOME}/.config/systemd/user"
+  local unit_path="${unit_dir}/${SERVICE_NAME}.service"
+  local new_text
+  new_text="$(service_unit_text "${SERVICE_NAME}" "${alias}" "${execstart}")"
+
+  if [[ "${DRY_RUN}" -eq 1 ]]; then
+    ui_kv "mode" "dry-run"
+    say "would write: $(home_display_path "${unit_path}")"
+    while IFS= read -r line; do say "${line}"; done <<<"${new_text}"
+    say "would: systemctl --user daemon-reload"
+    say "would: systemctl --user enable --now ${SERVICE_NAME}.service"
+    say ""
+    VERDICT="dry-run only (nothing installed)"
+    print_verdict
+    return 0
+  fi
+
+  local changed=0
+  if [[ -f "${unit_path}" && "$(<"${unit_path}")" == "${new_text}" ]]; then
+    ui_row ok "${SERVICE_NAME}.service" "already up to date"
+  else
+    mkdir -p "${unit_dir}"
+    local tmp
+    tmp="$(mktemp "${unit_dir}/.llama-service.XXXXXX")"
+    printf '%s\n' "${new_text}" >"${tmp}"
+    mv -f "${tmp}" "${unit_path}"
+    changed=1
+    ui_row ok "${SERVICE_NAME}.service" "written ($(home_display_path "${unit_path}"))"
+  fi
+
+  systemctl --user daemon-reload
+  local state
+  state="$(systemctl --user is-active "${SERVICE_NAME}.service" 2>/dev/null || true)"
+  if [[ "${changed}" -eq 1 ]]; then
+    if [[ "${state}" == "active" ]]; then
+      say "unit changed; restarting..."
+      systemctl --user restart "${SERVICE_NAME}.service"
+    else
+      say "enabling and starting..."
+      systemctl --user enable --now "${SERVICE_NAME}.service"
+    fi
+  elif [[ "${state}" != "active" ]]; then
+    say "unit unchanged but not active; enabling and starting..."
+    systemctl --user enable --now "${SERVICE_NAME}.service"
+    changed=1
+  fi
+
+  if [[ "${changed}" -eq 1 ]]; then
+    say "waiting for http://127.0.0.1:${SERVICE_PORT}/health ..."
+    if ! wait_http_ok "http://127.0.0.1:${SERVICE_PORT}/health" 30; then
+      ui_row "!!" "health" "no answer"
+      say ""
+      VERDICT="installed, but health check failed; see journalctl --user -u ${SERVICE_NAME}"
+      print_verdict
+      return 1
+    fi
+    ui_row ok "health" "ok"
+  fi
+
+  say ""
+  VERDICT="service ready on port ${SERVICE_PORT}"
+  print_verdict
+}
+
 main() {
   parse_args "$@"
   case "${COMMAND}" in
     check) cmd_check ;;
     setup) cmd_setup ;;
     model) cmd_model ;;
+    service) cmd_service ;;
     *) die "internal error: unhandled command ${COMMAND}" ;;
   esac
 }

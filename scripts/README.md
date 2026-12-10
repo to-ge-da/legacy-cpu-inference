@@ -6,7 +6,7 @@ All executable code in this repository lives under `scripts/` (one script per fi
 
 | Script | Role |
 |---|---|
-| [`llama.sh`](llama.sh) | Check host readiness, install `llama.cpp`, download GGUF models |
+| [`llama.sh`](llama.sh) | Check host readiness, install `llama.cpp`, download GGUF models, install a model-serving systemd --user unit (`service`; per-host flags rationale in its benchmark folder) |
 | [`llama-governor.sh`](llama-governor.sh) | Inspect and switch Linux CPU frequency governors and report clocks |
 | [`bench-prefill.py`](bench-prefill.py) | Measure CPU prefill latency against an OpenAI-compatible `llama-server` |
 | [`bench-approval-verdicts.py`](bench-approval-verdicts.py) | Measure smart-approval verdict stability against a `llama-server` |

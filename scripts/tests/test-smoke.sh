@@ -246,7 +246,7 @@ mkdir -p "${svc_stub}"
 cat >"${svc_stub}/systemctl" <<EOF
 #!/bin/sh
 if [ "\$1" = "--user" ] && [ "\$2" = "list-unit-files" ]; then
-  printf '%s\\n' "svc.service enabled enabled"
+  printf '%s\\n' "svc.service enabled enabled" "svc2.service enabled enabled"
   exit 0
 fi
 if [ "\$1" = "--user" ] && [ "\$2" = "cat" ]; then
@@ -263,6 +263,8 @@ ec="$(run_capture_stdout "${svc_below}" env HOME="${empty_home}" PATH="${svc_stu
 [[ "${ec}" -eq 1 ]] || fail "service below minimum exited ${ec}, expected 1"
 grep -E -q '^  \[no\] service[[:space:]]+svc\.service -> llama-cpp build 11558 < minimum 11944 -> upgrade to build 11944 or newer$' "${svc_below}" ||
   fail "service below-minimum row mismatch: $(grep service "${svc_below}")"
+grep -E -q '^  \[no\] service[[:space:]]+svc2\.service -> llama-cpp build 11558 < minimum 11944 -> upgrade to build 11944 or newer$' "${svc_below}" ||
+  fail "second service row missing: $(grep service "${svc_below}")"
 pass "llama.sh check build floor"
 
 quiet_dry_setup="${TMP_ROOT}/setup-quiet-dry.out"

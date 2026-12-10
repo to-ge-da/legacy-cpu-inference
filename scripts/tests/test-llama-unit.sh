@@ -393,9 +393,10 @@ chmod +x "${HOME}/svc/run.sh"
 PATH="${sysctl_bin}:/usr/bin:/bin"
 hash -r 2>/dev/null || true
 detect_deployed_llama
-[[ "${LLAMA_DEPLOYED_UNIT}" == "llama-server.service" ]] || fail "deployed unit: ${LLAMA_DEPLOYED_UNIT}"
-[[ "${LLAMA_DEPLOYED_BIN}" == "${svc_root}/llama-server" ]] || fail "deployed bin: ${LLAMA_DEPLOYED_BIN}"
-[[ "${LLAMA_DEPLOYED_BUILD}" == "12359" ]] || fail "deployed build: ${LLAMA_DEPLOYED_BUILD}"
+[[ "${#LLAMA_DEPLOYED_UNITS[@]}" -eq 1 ]] || fail "one match expected: ${LLAMA_DEPLOYED_UNITS[*]}"
+[[ "${LLAMA_DEPLOYED_UNITS[0]}" == "llama-server.service" ]] || fail "deployed unit: ${LLAMA_DEPLOYED_UNITS[0]}"
+[[ "${LLAMA_DEPLOYED_BINS[0]}" == "${svc_root}/llama-server" ]] || fail "deployed bin: ${LLAMA_DEPLOYED_BINS[0]}"
+[[ "${LLAMA_DEPLOYED_BUILDS[0]}" == "12359" ]] || fail "deployed build: ${LLAMA_DEPLOYED_BUILDS[0]}"
 
 # non-mise direct exec -> unit and bin reported, build unknown
 nonmise_bin="${HOME}/svc/plain/llama-server"
@@ -414,9 +415,40 @@ fi
 exit 1
 EOF
 detect_deployed_llama
-[[ "${LLAMA_DEPLOYED_UNIT}" == "plain.service" ]] || fail "plain unit: ${LLAMA_DEPLOYED_UNIT}"
-[[ "${LLAMA_DEPLOYED_BIN}" == "${nonmise_bin}" ]] || fail "plain bin: ${LLAMA_DEPLOYED_BIN}"
-[[ -z "${LLAMA_DEPLOYED_BUILD}" ]] || fail "plain build should be empty"
+[[ "${#LLAMA_DEPLOYED_UNITS[@]}" -eq 1 ]] || fail "one match expected: ${LLAMA_DEPLOYED_UNITS[*]}"
+[[ "${LLAMA_DEPLOYED_UNITS[0]}" == "plain.service" ]] || fail "plain unit: ${LLAMA_DEPLOYED_UNITS[0]}"
+[[ "${LLAMA_DEPLOYED_BINS[0]}" == "${nonmise_bin}" ]] || fail "plain bin: ${LLAMA_DEPLOYED_BINS[0]}"
+[[ -z "${LLAMA_DEPLOYED_BUILDS[0]}" ]] || fail "plain build should be empty"
+
+# two matching units -> both collected in list-unit-files order (one direct
+# exec, one wrapper); shebangless binaries, as real llama-server installs are
+new_build_root="${HOME}/.local/share/mise/installs/llama-cpp/13132"
+mkdir -p "${new_build_root}"
+printf 'binary-stub\n' >"${new_build_root}/llama-server"
+chmod +x "${new_build_root}/llama-server"
+cat >"${sysctl_bin}/systemctl" <<EOF
+#!/bin/sh
+if [ "\$1" = "--user" ] && [ "\$2" = "list-unit-files" ]; then
+  printf '%s\n' "d1-server.service enabled enabled" "llama-server.service enabled enabled" "web.service enabled enabled"
+  exit 0
+fi
+if [ "\$1" = "--user" ] && [ "\$2" = "cat" ] && [ "\$3" = "d1-server.service" ]; then
+  printf '%s\n' "[Service]" "ExecStart=${new_build_root}/llama-server --port 8081"
+  exit 0
+fi
+if [ "\$1" = "--user" ] && [ "\$2" = "cat" ] && [ "\$3" = "llama-server.service" ]; then
+  printf '%s\n' "[Service]" "ExecStart=%h/svc/run.sh --port 8080"
+  exit 0
+fi
+exit 1
+EOF
+detect_deployed_llama
+[[ "${#LLAMA_DEPLOYED_UNITS[@]}" -eq 2 ]] || fail "two matches expected: ${LLAMA_DEPLOYED_UNITS[*]}"
+[[ "${LLAMA_DEPLOYED_UNITS[0]}" == "d1-server.service" ]] || fail "first unit order: ${LLAMA_DEPLOYED_UNITS[*]}"
+[[ "${LLAMA_DEPLOYED_UNITS[1]}" == "llama-server.service" ]] || fail "second unit order: ${LLAMA_DEPLOYED_UNITS[*]}"
+[[ "${LLAMA_DEPLOYED_BINS[0]}" == "${new_build_root}/llama-server" ]] || fail "direct bin: ${LLAMA_DEPLOYED_BINS[0]}"
+[[ "${LLAMA_DEPLOYED_BINS[1]}" == "${svc_root}/llama-server" ]] || fail "wrapper bin: ${LLAMA_DEPLOYED_BINS[1]}"
+[[ "${LLAMA_DEPLOYED_BUILDS[0]}" == "13132" && "${LLAMA_DEPLOYED_BUILDS[1]}" == "12359" ]] || fail "both builds resolved: ${LLAMA_DEPLOYED_BUILDS[*]}"
 
 # no user unit execs llama-server -> all deployed fields stay empty
 cat >"${sysctl_bin}/systemctl" <<EOF
@@ -432,9 +464,9 @@ fi
 exit 1
 EOF
 detect_deployed_llama
-[[ -z "${LLAMA_DEPLOYED_UNIT}" ]] || fail "no-unit should stay empty: ${LLAMA_DEPLOYED_UNIT}"
-[[ -z "${LLAMA_DEPLOYED_BIN}" ]] || fail "no-unit bin should stay empty"
-[[ -z "${LLAMA_DEPLOYED_BUILD}" ]] || fail "no-unit build should stay empty"
+[[ "${#LLAMA_DEPLOYED_UNITS[@]}" -eq 0 ]] || fail "no-unit should stay empty: ${LLAMA_DEPLOYED_UNITS[*]}"
+[[ "${#LLAMA_DEPLOYED_BINS[@]}" -eq 0 ]] || fail "no-unit bins should stay empty"
+[[ "${#LLAMA_DEPLOYED_BUILDS[@]}" -eq 0 ]] || fail "no-unit builds should stay empty"
 pass "detect_deployed_llama"
 
 # setup names the explicit @latest selection, dry-run and real (issue #24)
@@ -459,6 +491,65 @@ cmd_setup >/dev/null 2>&1 || setup_ec=$?
 [[ "${setup_ec}" -eq 1 ]] || fail "stub-mise setup should exit 1 (no llama after), got ${setup_ec}"
 [[ "$(cat "${fx}/mise-args.txt")" == "$(printf 'use\n-g\nllama.cpp@latest')" ]] || fail "mise args: $(cat "${fx}/mise-args.txt")"
 pass "setup selects llama.cpp@latest"
+
+# execstart_quote: plain tokens pass through; whitespace/quote/backslash wrap.
+[[ "$(execstart_quote '/opt/llama-server')" == '/opt/llama-server' ]] || fail "quote plain token"
+[[ "$(execstart_quote '-m')" == '-m' ]] || fail "quote flag"
+[[ "$(execstart_quote 'my model.gguf')" == '"my model.gguf"' ]] || fail "quote whitespace"
+[[ "$(execstart_quote 'a"b')" == '"a\"b"' ]] || fail "quote double quote"
+[[ "$(execstart_quote 'a\\b')" == '"a\\\\b"' ]] || fail "quote backslash"
+pass "execstart_quote"
+
+# service_execstart_tokens: ordered argv, optional -t, extras appended.
+tokens_out="$(service_execstart_tokens /bin/llama-server /m.gguf alias 8192 1 '' 127.0.0.1 8080)"
+[[ "${tokens_out}" == "$(printf '/bin/llama-server\n-m\n/m.gguf\n-a\nalias\n-c\n8192\n-np\n1\n--host\n127.0.0.1\n--port\n8080')" ]] || fail "tokens without threads: ${tokens_out}"
+tokens_out="$(service_execstart_tokens /bin/llama-server /m.gguf alias 16384 2 4 0.0.0.0 8080 --swa-full -lv 4)"
+[[ "${tokens_out}" == "$(printf '/bin/llama-server\n-m\n/m.gguf\n-a\nalias\n-c\n16384\n-np\n2\n-t\n4\n--host\n0.0.0.0\n--port\n8080\n--swa-full\n-lv\n4')" ]] || fail "tokens with threads and extras"
+pass "service_execstart_tokens"
+
+# service_unit_text: sections present, execstart embedded verbatim.
+unit_out="$(service_unit_text llama-server probe '/bin/llama-server -m /m.gguf')"
+grep -F -q '[Unit]' <<<"${unit_out}" || fail "unit [Unit]"
+grep -F -q 'Description=llama-server serving probe (installed by llama.sh service)' <<<"${unit_out}" || fail "unit description"
+grep -F -q 'ExecStart=/bin/llama-server -m /m.gguf' <<<"${unit_out}" || fail "unit execstart"
+grep -F -q 'Restart=on-failure' <<<"${unit_out}" || fail "unit restart"
+grep -F -q 'WantedBy=default.target' <<<"${unit_out}" || fail "unit wantedby"
+pass "service_unit_text"
+
+# require_uint: rejects empty, zero, and non-numeric values via usage_err.
+require_uint_err() {
+  (require_uint "$1" "$2") >/dev/null 2>&1
+}
+if require_uint_err '--ctx' ''; then fail "require_uint accepts empty"; fi
+if require_uint_err '--ctx' '0'; then fail "require_uint accepts zero"; fi
+if require_uint_err '--ctx' '8x'; then fail "require_uint accepts non-numeric"; fi
+require_uint '--ctx' '16384' || fail "require_uint should accept a valid integer"
+pass "require_uint"
+
+# service parse: extras after -- land in SERVICE_EXTRA_ARGS; options stick.
+HOME="${fx}/empty-home4"
+parse_args service --model /tmp/m.gguf --ctx 16384 --parallel 2 --threads 4 --host 0.0.0.0 --port 8080 --name myunit --alias al -- --swa-full -lv 4
+[[ "${COMMAND}" == "service" ]] || fail "service command"
+[[ "${SERVICE_MODEL}" == '/tmp/m.gguf' && "${SERVICE_CTX}" == '16384' && "${SERVICE_PARALLEL}" == '2' && "${SERVICE_THREADS}" == '4' ]] || fail "service numeric options"
+[[ "${SERVICE_HOST}" == '0.0.0.0' && "${SERVICE_PORT}" == '8080' && "${SERVICE_NAME}" == 'myunit' && "${SERVICE_ALIAS}" == 'al' ]] || fail "service string options"
+[[ "${SERVICE_EXTRA_ARGS[*]}" == '--swa-full -lv 4' ]] || fail "service extras: ${SERVICE_EXTRA_ARGS[*]}"
+parse_args service
+[[ "${SERVICE_EXTRA_ARGS[*]}" == '' ]] || fail "service without extras should be empty"
+pass "service arg parsing"
+
+# mise_llama_server_bin: highest numeric install wins; non-numeric dirs and
+# installs without an executable llama-server are ignored.
+mise_home="${fx}/mise-home"
+mise_root="${mise_home}/.local/share/mise/installs/llama-cpp"
+mkdir -p "${mise_root}/100" "${mise_root}/99" "${mise_root}/abc"
+printf '#!/bin/sh\nexit 0\n' >"${mise_root}/100/llama-server"
+chmod +x "${mise_root}/100/llama-server"
+: >"${mise_root}/99/llama-server"
+HOME="${mise_home}"
+[[ "$(mise_llama_server_bin)" == "${mise_root}/100/llama-server" ]] || fail "mise bin pick: $(mise_llama_server_bin)"
+HOME="${fx}/empty-home5"
+[[ "$(mise_llama_server_bin)" == '' ]] || fail "mise bin pick should be empty on bare home"
+pass "mise_llama_server_bin"
 
 rm -rf "${fx}"
 printf 'all unit tests passed\n'

@@ -23,6 +23,7 @@ Baseline host so far: **2013 Haswell** (Intel i5-4570, 4C/4T, AVX2+FMA, dual-cha
 | 2026-10-30 | `decision` | Smart-approval temperature & grammar A/B on `LFM3-1.7B-QAD-Q4_0.gguf` (34 cases × 5 reps) | `temperature 0`: 34/34 stable, 7.1% benign escalations, 0/80 dangerous approvals; `0.3` destabilises 3 cases and nearly doubles escalations (12.9%); grammar had no effect | [`2026-10-30-approval-verdicts`](benchmarks/2026-10-30-approval-verdicts/) |
 | 2026-11-03 | `decision` | Command-length escalation sweep on `LFM3-1.7B-QAD-Q4_0.gguf` (benign heredoc) | Verdict flips `approve` → `escalate` between 1422 and 1742 chars on identical intent; a deterministic `smart_policy` rule flips both sizes back | [`2026-11-03-command-length-escalation`](benchmarks/2026-11-03-command-length-escalation/) |
 | 2026-12-08 | `decision` | Production approval gate vs decision endpoint, same 56 cases × 5 reps, detector routing included | Gate refuses 11/13 flagged safe cases; detectors approve 10/26 dangerous cases before any model runs; within the flagged pool the decision arm cuts refusals from 11/13 to 4/13 at ~19× the median latency | [`2026-12-08-approval-gate-comparison`](benchmarks/2026-12-08-approval-gate-comparison/) |
+| 2026-12-10 | `llm` | Parallel slots (`-np 1` vs `-np 2`) for two shared auxiliary consumers on `LFM3-1.7B-QAD-Q4_0.gguf` | 4-deep volley wall 1.029 s → 0.897 s median; single-request latency unchanged; `-c` is split across slots, so `-c` doubled to keep 8192 per slot | [`2026-12-10-parallel-slots`](benchmarks/2026-12-10-parallel-slots/) |
 
 ## Quick start
 
@@ -82,7 +83,7 @@ All executable scripts live in [`scripts/`](scripts/README.md) and support `-h` 
 
 | Script | Default / Mode | Description |
 |---|---|---|
-| [`llama.sh`](scripts/llama.sh) | `check` (read-only) | Check host readiness, install `llama.cpp` via `mise`, download GGUF models |
+| [`llama.sh`](scripts/llama.sh) | `check` (read-only) | Check host readiness, install `llama.cpp` via `mise`, download GGUF models, install a model-serving systemd --user unit (`service`) |
 | [`llama-governor.sh`](scripts/llama-governor.sh) | `status` (read-only) | Inspect, switch, and revert Linux CPU frequency governors and report clocks |
 | [`bench-prefill.py`](scripts/bench-prefill.py) | CLI client | Measure prefill latency across prompt-size buckets against `llama-server` |
 | [`bench-approval-verdicts.py`](scripts/bench-approval-verdicts.py) | CLI client | Measure smart-approval verdict stability and latency against `llama-server` |

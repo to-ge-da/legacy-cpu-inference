@@ -7,6 +7,7 @@ Guides and references for generative text inference (`POST /v1/chat/completions`
 - **Runtime install, host check, and GGUF downloads:** [`llama/README.md`](../../llama/README.md)
 - **Tested host profiles:** [`llama/setups/README.md`](../../llama/setups/README.md)
 - **CPU governor A/B (prefill latency):** [`2026-10-13-governor-ab`](../../benchmarks/2026-10-13-governor-ab/README.md)
+- **DFlash2 speculative decoding on the Haswell host (build 13646, production flags):** [`2026-12-24-dflash2-spec-decode`](../../benchmarks/2026-12-24-dflash2-spec-decode/README.md)
 
 ## Planned guides
 

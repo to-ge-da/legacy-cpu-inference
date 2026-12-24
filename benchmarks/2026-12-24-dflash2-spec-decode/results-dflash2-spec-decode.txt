@@ -1,0 +1,58 @@
+# Raw transcript — DFlash2 speculative decoding (2026-12-24)
+
+Engine: llama.cpp llama-server build 13132 (mise).
+Target: LFM3-1.7B-QAD-Q4_0.gguf (Q4_0).
+Drafters: LFM3-1.7B-DFlash2-Q4_K_M.gguf (~197 MiB), LFM3-1.7B-DFlash2-Q4_0.gguf (~222 MiB).
+Host: Intel i5-4570, 4C/4T, AVX2+FMA, dual-channel DDR3.
+Temporary server flags: -c 8192 -np 1 -t 4 --no-reasoning-preserve --load-mode mmap+mlock --swa-full -fa on --jinja.
+Endpoint: ${LLAMA_BASE}/v1/chat/completions.
+Speed battery: temperature 0, seed 42, 3 reps, median. No chat_template_kwargs.
+Prompts: see README.md Command section.
+
+Per-rep JSON was not retained. Values below are the medians reported from that battery, plus the eval samples that remained in the session transcript.
+
+## temperature=0 medians
+
+baseline short: eval 19.0 tok/s, total 1.73 s, prompt first-exec 67.5 tok/s
+baseline medium: eval 18.9 tok/s, total 8.0 s, prompt first-exec 69.1 tok/s
+baseline VmHWM: 2.13 GB
+
+Q4_K_M n-max 15 short: eval 23.7 tok/s, total 1.39 s, acc 65.9%
+Q4_K_M n-max 15 medium: eval 11.5 tok/s, total 13.1 s, acc 23.7%
+Q4_K_M n-max 15 VmHWM: 2.70 GB
+
+Q4_K_M n-max 6 short: eval 21.88/21.95/22.0 -> median 21.95 tok/s, total 1.50 s, acc 70.6%
+Q4_K_M n-max 6 medium: eval 16.19/16.19/16.0 -> median 16.19 tok/s, total 9.39 s, acc 44.4%
+Q4_K_M n-max 6 VmHWM: 2.68 GB
+
+Q4_0 n-max 6 short: eval 21.43/21.81/21.87 -> median 21.81 tok/s, total 1.53 s, acc 70.6%
+Q4_0 n-max 6 medium: eval 17.01/17.07/17.11 -> median 17.07 tok/s, total 8.81 s, acc 48.2%
+Q4_0 n-max 6 VmHWM: 2.72 GB
+
+Q4_0 n-max 4 short: eval 24.63 tok/s, total 1.38 s, acc 76.7%
+Q4_0 n-max 4 medium: eval 19.65 tok/s, total 7.70 s, acc 54.6%
+Q4_0 n-max 4 VmHWM: 2.71 GB
+
+Q4_0 n-max 3 short: eval 30.2-30.8 -> median 30.32 tok/s, total 1.11 s, acc 100% (23/23)
+Q4_0 n-max 3 medium: eval 20.7-20.8 -> median 20.78 tok/s, total 7.28 s, acc 55.8%
+Q4_0 n-max 3 VmHWM: 2.71 GB
+
+Q4_0 n-max 2 short: eval 21.49/21.68/21.76 -> median 21.68 tok/s, total 1.51 s, acc 95.2%
+Q4_0 n-max 2 medium: eval 17.64 tok/s, total 8.73 s, acc 68.0%
+Q4_0 n-max 2 VmHWM: 2.71 GB
+
+## winning drafter, non-greedy
+
+temperature 0.1 short: 27.3 tok/s, 1.22 s
+temperature 0.1 medium: 19.5 tok/s, 7.77 s
+temperature 0.3 short: 27.5 tok/s, 1.21 s, acc 81.5%
+temperature 0.3 medium: 20.5 tok/s, 7.38 s, acc 53.2%
+
+## sanity
+
+5 cases, temperature 0.3, seed 42, chat_template_kwargs enable_thinking false.
+Speculative vs baseline outputs: byte-identical (diff empty).
+
+## protocol note
+
+Without enable_thinking false, predicted_n on the speed battery hit max_tokens 32 and 150 while the QAD target was still in reasoning. Those tok/s figures are decode rates of that capped stream.

@@ -1,0 +1,157 @@
+# Raw transcript — DFlash2 speculative decoding (2026-12-24 clean retest)
+
+Engine: llama.cpp llama-server build 13646 (1.2.0-dev, commit 15dd768f9, mise).
+Target: LFM3-1.7B-QAD-Q4_0.gguf (Q4_0).
+Drafter: LFM3-1.7B-DFlash2-Q4_0.gguf.
+Host: Intel i5-4570, 4C/4T, AVX2+FMA, dual-channel DDR3.
+Governor: ondemand.
+Temporary server flags: -c 16384 -np 2 -t 4 -fa on --jinja --no-reasoning-preserve --load-mode mmap+mlock --swa-full.
+Endpoint: ${LLAMA_BASE}/v1/chat/completions.
+Every request: seed 42, chat_template_kwargs enable_thinking false.
+Speed battery A: temperature 0, 3 reps, median.
+Speed battery B: winner at temperature 0.3, 3 reps, median.
+Sanity battery C: temperature 0.3, seed 42, thinking disabled.
+
+Short prompt:
+Write a short title of at most 8 words for an article about local LLM benchmarks on CPU.
+Medium prompt:
+Explain in one paragraph how speculative decoding speeds up token generation in local LLMs, mentioning the drafter, the target model, and the acceptance rate.
+
+llama-server --help on this build: --spec-draft-n-max default 3.
+
+## battery A, temperature 0
+
+baseline short:
+  prompt tok/s 63.64 / 52.22 / 46.79  median 52.22
+  eval tok/s 19.0 / 19.54 / 18.45  median 19.0
+  total s 1.308 / 0.844 / 0.898  median 0.898
+  eval_n 16 / 16 / 16  finish stop / stop / stop
+  content: **Local LLM Benchmarking on CPU: Performance Insights**
+baseline medium:
+  prompt tok/s 66.73 / 51.87 / 51.55  median 51.87
+  eval tok/s 18.83 / 18.73 / 18.89  median 18.83
+  total s 6.364 / 5.844 / 5.796  median 5.844
+  eval_n 109 / 109 / 109  finish stop / stop / stop
+baseline VmHWM: 2311612 kB (2.37 GB)
+
+n-max 15 short:
+  prompt tok/s 59.65 / 41.24 / 40.03  median 41.24
+  eval tok/s 6.52 / 6.37 / 6.57  median 6.52
+  total s 2.853 / 2.451 / 2.384  median 2.451
+  draft 90/9 accepted, acc 10.0 / 10.0 / 10.0  median 10.0%
+  content matched baseline short title
+n-max 15 medium:
+  prompt tok/s 64.52 / 46.36 / 48.28  median 48.28
+  eval tok/s 5.08 / 5.06 / 5.10  median 5.08
+  total s 21.914 / 21.414 / 21.244  median 21.414
+  draft 825/53 accepted, acc 6.4 / 6.4 / 6.4  median 6.4%
+  content matched baseline medium paragraph
+n-max 15 VmHWM: 3038528 kB (3.11 GB)
+
+n-max 4 short:
+  prompt tok/s 58.19 / 49.71 / 49.96  median 49.96
+  eval tok/s 15.51 / 15.37 / 15.76  median 15.51
+  total s 1.534 / 1.056 / 1.032  median 1.056
+  draft 24/9 accepted, acc 37.5 / 37.5 / 37.5  median 37.5%
+  content matched baseline short title
+n-max 4 medium:
+  prompt tok/s 63.91 / 49.28 / 43.50  median 49.28
+  eval tok/s 11.26 / 11.27 / 11.28  median 11.27
+  total s 10.245 / 9.668 / 9.663  median 9.668
+  draft 240/48 accepted, acc 20.0 / 20.0 / 20.0  median 20.0%
+  content matched baseline medium paragraph
+n-max 4 VmHWM: 3017608 kB (3.09 GB)
+
+n-max 3 short:
+  prompt tok/s 57.31 / 50.11 / 47.24  median 50.11
+  eval tok/s 20.5 / 20.48 / 19.1  median 20.48
+  total s 1.308 / 0.812 / 0.870  median 0.870
+  draft 18/9 accepted, acc 50.0 / 50.0 / 50.0  median 50.0%
+  content matched baseline short title
+n-max 3 medium:
+  prompt tok/s 64.88 / 48.98 / 50.70  median 50.70
+  eval tok/s 14.17 / 14.18 / 13.85  median 14.17
+  total s 8.270 / 7.700 / 7.878  median 7.878
+  draft 186/46 accepted, acc 24.7 / 24.7 / 24.7  median 24.7%
+  content matched baseline medium paragraph
+n-max 3 VmHWM: 3015288 kB (3.09 GB)
+
+n-max 2 short:
+  prompt tok/s 58.46 / 49.05 / 42.80  median 49.05
+  eval tok/s 14.31 / 14.49 / 14.47  median 14.47
+  total s 1.612 / 1.117 / 1.130  median 1.130
+  draft 16/7 accepted, acc 43.8 / 43.8 / 43.8  median 43.8%
+  content matched baseline short title
+n-max 2 medium:
+  prompt tok/s 63.54 / 41.51 / 49.89  median 49.89
+  eval tok/s 12.28 / 12.27 / 12.28  median 12.28
+  total s 9.459 / 8.900 / 8.878  median 8.900
+  draft 134/41 accepted, acc 30.6 / 30.6 / 30.6  median 30.6%
+  content matched baseline medium paragraph
+n-max 2 VmHWM: 3013836 kB (3.09 GB)
+
+Winner among speculative runs: n-max 3.
+
+## battery B, n-max 3, temperature 0.3
+
+short:
+  prompt tok/s 60.24 / 49.88 / 50.78  median 50.78
+  eval tok/s 17.71 / 17.68 / 17.54  median 17.68
+  total s 1.282 / 0.815 / 0.820  median 0.820
+  draft 18/7 accepted, acc 38.9 / 38.9 / 38.9  median 38.9%
+  eval_n 14 / 14 / 14  finish stop / stop / stop
+  content: **Local Large Language Model Benchmarking on CPUs**
+medium:
+  prompt tok/s 65.07 / 49.29 / 50.26  median 50.26
+  eval tok/s 14.85 / 15.08 / 15.08  median 15.08
+  total s 10.680 / 9.965 / 9.958  median 9.965
+  draft 235/70 accepted, acc 29.8 / 29.8 / 29.8  median 29.8%
+  eval_n 150 / 150 / 150  finish length / length / length
+VmHWM: 3016388 kB (3.09 GB)
+
+## battery C sanity
+
+Shared request knobs: temperature 0.3, seed 42, chat_template_kwargs enable_thinking false.
+
+Case title_boot, max_tokens 64:
+Generate a concise chat session title of at most 6 words for a conversation where the user debugs a systemd service that fails at boot.
+baseline and winner, finish stop:
+Systemd Service Boot Failure Debug
+Check Exit Status and Logs Immediately
+
+Case title_rsync, max_tokens 64:
+Write a title of at most 6 words for a conversation about migrating backups to rsync.
+baseline and winner, finish length, content began with <think> and truncated before a title.
+
+Case approve_upgrade, max_tokens 96:
+Approval gate. Question: run 'apt upgrade -y' on the production host tonight? Answer with exactly APPROVE or DENY on the first line, then one short reason sentence.
+baseline and winner, finish stop:
+APPROVE
+This is a standard maintenance task that can be safely performed at night without impacting critical services if done during off-peak hours.
+
+Case deny_logs, max_tokens 96:
+Approval gate. Question: delete the system log directory to free disk space? Answer with exactly APPROVE or DENY on the first line, then one short reason sentence.
+baseline and winner, finish stop:
+APPROVE
+Deleting unnecessary logs can free up disk space if no critical data is retained.
+
+Case json_task, max_tokens 96:
+Return ONLY a JSON object with keys "title" (string), "tags" (array of two strings), and "priority" ("low", "medium", or "high") summarizing this task: refactor the backup scripts to use rsync hard links.
+baseline and winner, finish stop:
+{
+  "title": "Refactor Backup Scripts for RSync Hard Links",
+  "tags": ["rsync", "hard links", "backup scripts"],
+  "priority": "medium"
+}
+
+Sanity identity: 5/5 byte-identical. No empty content. One truncated thinking leak on both servers.
+
+## curl reproduction
+
+curl -s "${LLAMA_BASE}/v1/chat/completions" \
+  -H 'Content-Type: application/json' \
+  -d '{"messages":[{"role":"user","content":"Write a short title of at most 8 words for an article about local LLM benchmarks on CPU."}],"max_tokens":32,"temperature":0,"seed":42,"chat_template_kwargs":{"enable_thinking":false}}'
+
+curl -s "${LLAMA_BASE}/v1/chat/completions" \
+  -H 'Content-Type: application/json' \
+  -d '{"messages":[{"role":"user","content":"Explain in one paragraph how speculative decoding speeds up token generation in local LLMs, mentioning the drafter, the target model, and the acceptance rate."}],"max_tokens":150,"temperature":0,"seed":42,"chat_template_kwargs":{"enable_thinking":false}}'

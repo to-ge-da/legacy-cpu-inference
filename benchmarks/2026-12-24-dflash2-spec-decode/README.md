@@ -5,27 +5,25 @@
 | Date | `2026-12-24` |
 | Track | `llm` |
 | Host | [`i5-4570 DDR3`](../../llama/setups/i5-4570-ddr3.md) |
-| Engine | `llama.cpp` `llama-server` `13132` (`1.1.1-dev`, via `mise`) |
-| Model | `LFM3-1.7B-QAD-Q4_0.gguf` (`Q4_0`) target; drafters `LFM3-1.7B-DFlash2-Q4_K_M.gguf` (~197 MiB) and `LFM3-1.7B-DFlash2-Q4_0.gguf` (~222 MiB) from `LiquidAI/LFM3-1.7B-DFlash2-GGUF` |
+| Engine | `llama.cpp` `llama-server` `13646` (`1.2.0-dev`, commit `15dd768f9`, via `mise`) |
+| Model | `LFM3-1.7B-QAD-Q4_0.gguf` (`Q4_0`) target; drafter `LFM3-1.7B-DFlash2-Q4_0.gguf` |
 | Script | ad-hoc `/v1/chat/completions` probes (sanitized transcript, reproduction snippet inline) |
 | Raw artifacts | `results-dflash2-spec-decode.txt` |
 
 ## Question
 
-Does DFlash2 speculative decoding raise decode throughput of the in-service
-`LFM3-1.7B-QAD-Q4_0` target on this 4C/4T Haswell host, and which drafter
-quant plus `--spec-draft-n-max` should be used? The `llama.cpp` default
-`n-max 15` is the first candidate; shorter drafts are tested only after that
-default is measured.
+On the in-service Haswell flags (`-c 16384 -np 2`), with English prompts and
+thinking disabled, does `LFM3-1.7B-DFlash2-Q4_0` raise decode throughput of
+`LFM3-1.7B-QAD-Q4_0`, and which `--spec-draft-n-max` should be used?
 
 ## Fixed protocol
 
-- **Host state:** Intel i5-4570 (Haswell, 4C/4T, AVX2+FMA, dual-channel DDR3). The in-service `llama-server` was paused for each temporary bench process so the two did not share the four threads. Governor was not recorded in the retained transcript.
-- **Server flags:** temporary bench servers, not the in-service unit. Baseline: `-c 8192 -np 1 -t 4 --no-reasoning-preserve --load-mode mmap+mlock --swa-full -fa on --jinja`. Speculative runs added `-md <models-dir>/<drafter>.gguf --spec-type draft-dflash2 --spec-draft-n-max <N>`. `-np 1` kept the full 8192 context on one slot; the in-service unit uses `-c 16384 -np 2` and was not the process under measurement. Endpoint referenced via `${LLAMA_BASE}`.
-- **Workload:** two fixed user prompts, 3 repetitions each, median reported. Short: title-style generation, `max_tokens 32`. Medium: one-paragraph explanation, `max_tokens 150`. No separate warmup request.
-- **Sampling / decision mode:** speed battery `temperature 0`, `seed 42`. Follow-up on the winning drafter: `temperature 0.1` and `temperature 0.3`, same seed. The speed battery did **not** pass `chat_template_kwargs`. Later inspection found that without `{"enable_thinking": false}` this QAD target stays in reasoning until `max_tokens`, so `predicted_n` hit 32 and 150 and the tok/s figures are decode rates of that capped reasoning stream, not of visible `content`.
-- **Prompt cache:** server default (on). Prompt tok/s below is the first execution of each prompt; later repetitions reused the cached prefix (`prompt_n` collapsed).
-- **Metrics:** median eval tok/s and median total time (`prompt_ms + predicted_ms`) over 3 reps; draft acceptance from the server log; peak RSS as `VmHWM`. Full per-rep JSON was not retained in this repository; min-max is recorded only where the session transcript kept the three eval samples.
+- **Host state:** Intel i5-4570 (Haswell, 4C/4T, AVX2+FMA, dual-channel DDR3). CPU governor `ondemand`. The in-service `llama-server` was paused for each temporary bench process so the two did not share the four threads.
+- **Server flags:** temporary bench servers on the same flags as the in-service unit, except host and port. Baseline: `-c 16384 -np 2 -t 4 -fa on --jinja --no-reasoning-preserve --load-mode mmap+mlock --swa-full`. Speculative runs added `-md <models-dir>/LFM3-1.7B-DFlash2-Q4_0.gguf --spec-type draft-dflash2 --spec-draft-n-max <N>`. Endpoint referenced via `${LLAMA_BASE}`.
+- **Workload:** two fixed English user prompts, 3 repetitions each, median reported. Short: title generation, `max_tokens 32`. Medium: one-paragraph technical explanation, `max_tokens 150`. No separate warmup request. Every request sent `chat_template_kwargs: {"enable_thinking": false}` and `seed 42`. Visible `content` was required to be non-empty; a reasoning stream was rejected.
+- **Sampling / decision mode:** battery A `temperature 0`. Battery B re-ran the battery-A speculative winner at `temperature 0.3`. Battery C compared baseline vs that winner on 5 short English cases at `temperature 0.3`, `seed 42`, thinking disabled.
+- **Prompt cache:** server default (on). The first repetition of each prompt is the cold prompt; later repetitions reused the cached prefix (`prompt_n` collapsed).
+- **Metrics:** per-rep and median prompt tok/s, eval tok/s, total time (`prompt_ms + predicted_ms`), and draft acceptance (`draft_n_accepted / draft_n`). Peak RSS as `VmHWM`. Winner among speculative runs: highest median medium eval tok/s, then short eval tok/s.
 
 ## Command
 
@@ -33,93 +31,116 @@ default is measured.
 # baseline temporary server
 llama-server \
   -m <models-dir>/LFM3-1.7B-QAD-Q4_0.gguf \
-  -c 8192 -np 1 -t 4 \
-  --host 127.0.0.1 --port 8091 \
+  -c 16384 -np 2 -t 4 -fa on --jinja \
   --no-reasoning-preserve \
   --load-mode mmap+mlock --swa-full \
-  -fa on --jinja
+  --host 127.0.0.1 --port 8091
 
 # speculative candidate: add drafter flags, keep the rest identical
 #   -md <models-dir>/LFM3-1.7B-DFlash2-Q4_0.gguf \
 #   --spec-type draft-dflash2 --spec-draft-n-max 3
 
-# short prompt, temperature 0, seed 42, 3 reps
+# short prompt, temperature 0, seed 42, thinking disabled, 3 reps
 curl -s "${LLAMA_BASE}/v1/chat/completions" \
   -H 'Content-Type: application/json' \
-  -d '{"messages":[{"role":"user","content":"Gere um titulo curto (ate 8 palavras) para um artigo sobre benchmarks de LLMs locais em CPU."}],"max_tokens":32,"temperature":0,"seed":42}'
+  -d '{"messages":[{"role":"user","content":"Write a short title of at most 8 words for an article about local LLM benchmarks on CPU."}],"max_tokens":32,"temperature":0,"seed":42,"chat_template_kwargs":{"enable_thinking":false}}'
 
 # medium prompt, same sampling
 curl -s "${LLAMA_BASE}/v1/chat/completions" \
   -H 'Content-Type: application/json' \
-  -d '{"messages":[{"role":"user","content":"Explique em um paragrafo como speculative decoding acelera a geracao de tokens em LLMs locais, citando drafter, target e taxa de aceitacao."}],"max_tokens":150,"temperature":0,"seed":42}'
+  -d '{"messages":[{"role":"user","content":"Explain in one paragraph how speculative decoding speeds up token generation in local LLMs, mentioning the drafter, the target model, and the acceptance rate."}],"max_tokens":150,"temperature":0,"seed":42,"chat_template_kwargs":{"enable_thinking":false}}'
+
+# battery B: same two prompts with temperature 0.3 on the winner
+# battery C sanity cases used the same endpoint, temperature 0.3, seed 42,
+# and chat_template_kwargs.enable_thinking=false. Exact case prompts are in
+# results-dflash2-spec-decode.txt.
 ```
 
-Sanity cases later repeated the comparison at `temperature 0.3`, `seed 42`, with `"chat_template_kwargs": {"enable_thinking": false}`.
+On this build, `llama-server --help` reports `--spec-draft-n-max` default `3`.
+`n-max 15` was still measured as an explicit candidate.
 
 ## Results
 
-Eval throughput is median tokens/s over 3 reps. Total time is median seconds.
-Prompt tok/s is the first execution. Acceptance is draft-token acceptance.
+Eval and prompt throughput are median tokens/s over 3 reps. Total time is
+median seconds. Acceptance is draft-token acceptance. All battery-A and
+battery-B speed replies returned non-empty `content` and no reasoning field.
 
-### `temperature=0`
+### Battery A — `temperature=0`
 
 | Run | Short eval tok/s | Short total | Short acc | Medium eval tok/s | Medium total | Medium acc | RAM `VmHWM` |
 |---|---|---|---|---|---|---|---|
-| Baseline (`QAD-Q4_0` only) | 19.0 | 1.73 s | — | 18.9 | 8.0 s | — | 2.13 GB |
-| `DFlash2-Q4_K_M`, `n-max 15` | 23.7 (+25%) | 1.39 s | 65.9% | 11.5 (−39%) | 13.1 s | 23.7% | 2.70 GB |
-| `DFlash2-Q4_K_M`, `n-max 6` | 21.95 (+15%) | 1.50 s | 70.6% | 16.19 (−14%) | 9.39 s | 44.4% | 2.68 GB |
-| `DFlash2-Q4_0`, `n-max 6` | 21.81 (+15%) | 1.53 s | 70.6% | 17.07 (−10%) | 8.81 s | 48.2% | 2.72 GB |
-| `DFlash2-Q4_0`, `n-max 4` | 24.63 (+30%) | 1.38 s | 76.7% | 19.65 (+4%) | 7.70 s | 54.6% | 2.71 GB |
-| **`DFlash2-Q4_0`, `n-max 3`** | **30.32 (+60%)** | **1.11 s** | **100%** | **20.78 (+10%)** | **7.28 s** | **55.8%** | **2.71 GB** |
-| `DFlash2-Q4_0`, `n-max 2` | 21.68 | 1.51 s | 95.2% | 17.64 | 8.73 s | 68.0% | 2.71 GB |
+| Baseline (`QAD-Q4_0` only) | 19.0 | 0.898 s | — | 18.83 | 5.844 s | — | 2.37 GB |
+| `DFlash2-Q4_0`, `n-max 15` | 6.52 (−66%) | 2.451 s | 10.0% | 5.08 (−73%) | 21.414 s | 6.4% | 3.11 GB |
+| `DFlash2-Q4_0`, `n-max 4` | 15.51 (−18%) | 1.056 s | 37.5% | 11.27 (−40%) | 9.668 s | 20.0% | 3.09 GB |
+| **`DFlash2-Q4_0`, `n-max 3`** | **20.48 (+8%)** | **0.870 s** | **50.0%** | **14.17 (−25%)** | **7.878 s** | **24.7%** | **3.09 GB** |
+| `DFlash2-Q4_0`, `n-max 2` | 14.47 (−24%) | 1.130 s | 43.8% | 12.28 (−35%) | 8.900 s | 30.6% | 3.09 GB |
 
-Baseline prompt tok/s (first execution): short 67.5, medium 69.1.
+First-execution prompt tok/s (cold cache): baseline short 63.64, medium 66.73.
+Median prompt tok/s including cached reps stayed near 50 tok/s on every run.
 
-Where the three eval samples were retained:
+Per-rep eval tok/s:
 
 | Run | Short eval samples | Medium eval samples |
 |---|---|---|
-| `DFlash2-Q4_K_M`, `n-max 6` | 21.88 / 21.95 / 22.0 | 16.19 / 16.19 / 16.0 |
-| `DFlash2-Q4_0`, `n-max 6` | 21.43 / 21.81 / 21.87 | 17.01 / 17.07 / 17.11 |
-| `DFlash2-Q4_0`, `n-max 3` | 30.2–30.8 (median 30.32) | 20.7–20.8 (median 20.78) |
-| `DFlash2-Q4_0`, `n-max 2` | 21.49 / 21.68 / 21.76 | n/a |
+| Baseline | 19.0 / 19.54 / 18.45 | 18.83 / 18.73 / 18.89 |
+| `n-max 15` | 6.52 / 6.37 / 6.57 | 5.08 / 5.06 / 5.10 |
+| `n-max 4` | 15.51 / 15.37 / 15.76 | 11.26 / 11.27 / 11.28 |
+| `n-max 3` | 20.5 / 20.48 / 19.1 | 14.17 / 14.18 / 13.85 |
+| `n-max 2` | 14.31 / 14.49 / 14.47 | 12.28 / 12.27 / 12.28 |
 
-### Winning drafter, non-greedy sampling (`DFlash2-Q4_0`, `n-max 3`)
+At `temperature 0` the three repetitions of each speed prompt returned identical `content` within a run, and the short-title text matched across baseline and every speculative candidate.
 
-| Sampling | Short eval tok/s | Short total | Medium eval tok/s | Medium total |
+### Battery B — winner at `temperature=0.3` (`DFlash2-Q4_0`, `n-max 3`)
+
+| Prompt | Eval tok/s samples | Median eval | Median total | Median acc |
 |---|---|---|---|---|
-| `temperature=0.1` | 27.3 | 1.22 s | 19.5 | 7.77 s |
-| `temperature=0.3` | 27.5 (+45% vs baseline `t=0`) | 1.21 s | 20.5 (+8%) | 7.38 s |
+| Short | 17.71 / 17.68 / 17.54 | 17.68 | 0.820 s | 38.9% |
+| Medium | 14.85 / 15.08 / 15.08 | 15.08 | 9.965 s | 29.8% |
 
-At `temperature=0.3`, draft acceptance was 81.5% on the short prompt and 53.2% on the medium prompt.
+The medium replies at `temperature 0.3` hit `max_tokens 150` (`finish=length`). `VmHWM` was 3.09 GB.
 
-Sanity (5 cases, `temperature=0.3`, `seed=42`, `enable_thinking: false`; titles, short classification, structured JSON): speculative and baseline outputs were byte-identical (`diff` empty).
+### Battery C — sanity, `temperature=0.3`, `seed=42`, thinking disabled
+
+Five English cases: two titles, two `APPROVE`/`DENY` classifications, one structured JSON object. Baseline and `n-max 3` outputs were byte-identical on all five cases. No reply was empty.
+
+| Case | Finish | Notes |
+|---|---|---|
+| Boot-debug title | `stop` | Two-line title; identical |
+| Rsync-backup title | `length` | Both sides wrote `<think>` into `content` and truncated at 64 tokens |
+| Nightly `apt upgrade` | `stop` | Both started with `APPROVE` |
+| Delete system logs | `stop` | Both started with `APPROVE` |
+| Task JSON | `stop` | Both returned parseable JSON |
+
+`chat_template_kwargs: {"enable_thinking": false}` kept the speed-battery replies free of a reasoning stream. It did not suppress thinking on the rsync title case.
 
 ## Analysis
 
-- `--spec-draft-n-max` is not monotonic on this host. The default `15` helps the short prompt (+25%) and collapses the medium prompt (−39%, acceptance 23.7%). `3` is the best tested value: +60% short and +10% medium at `temperature=0`, and +45% / +8% at `temperature=0.3`. `2` falls back on both prompts.
-- At the same `n-max 6`, `DFlash2-Q4_0` beats `DFlash2-Q4_K_M` on the medium prompt (17.07 vs 16.19 tok/s) despite the slightly larger file. The AVX2 path favours `Q4_0` here. The drafter costs about 580 MB extra `VmHWM` (2.13 GB → 2.71 GB).
-- Prompt processing on the first execution stays near the baseline (short first-exec prompt rates on speculative runs stayed in the low 60s tok/s). The gain is decode, not prefill.
-- The speed battery measured a reasoning-capped stream. That does not change the ranking of the tok/s numbers, but it does mean those runs are not a content-quality check. The later 5-case sanity battery, with thinking disabled, is the output check: byte-identical to baseline.
-- `LFM3-1.7B-QAD` enables thinking by default. Short calls with a low `max_tokens` and no `chat_template_kwargs: {"enable_thinking": false}` (or server `--reasoning-budget 0`) can return empty `content` with `finish=length`. That behaviour showed up on both baseline and speculative servers.
+- `--spec-draft-n-max 15` is a large loss on this host and protocol: short decode 6.52 tok/s and medium decode 5.08 tok/s, with acceptance 10.0% and 6.4%.
+- Among the speculative candidates, `n-max 3` is the best tested value. It is the only one that beat baseline on the short prompt (20.48 vs 19.0 tok/s). It still lost the medium prompt (14.17 vs 18.83 tok/s).
+- `n-max 4` and `n-max 2` were slower than baseline on both prompts. Higher acceptance on `n-max 2` (30.6% medium) did not recover the decode rate.
+- The drafter costs about 0.72 GB extra `VmHWM` (2.37 GB → 3.09 GB) under `-c 16384 -np 2`.
+- At `temperature 0.3`, `n-max 3` decoded the short prompt at 17.68 tok/s and the medium prompt at 15.08 tok/s. Those figures are not compared with a `temperature 0.3` baseline in this record.
+- Speculative and baseline sanity outputs matched. That is an output-parity check, not a quality win: one title case still entered thinking, and the log-deletion case was approved by both servers.
 
 ## Decision
 
-On this host, use `LFM3-1.7B-DFlash2-Q4_0.gguf` with `--spec-type draft-dflash2 --spec-draft-n-max 3`, plus `-fa on --jinja`, on top of the existing target flags. Keep `Q4_0` rather than `Q4_K_M` for the drafter. Do not use the `llama.cpp` default `n-max 15` on this CPU. Pass `chat_template_kwargs: {"enable_thinking": false}` on short non-reasoning calls.
+On this host and these flags, `n-max 3` is the speculative setting to keep if the DFlash2 drafter stays loaded. Do not use `n-max 15`. The clean retest does not show a medium-decode gain versus the no-drafter baseline: 14.17 vs 18.83 tok/s at `temperature 0`.
 
-Recommended addition to the `llama-server` command:
+The in-service unit after this record uses build `13646` and:
 
 ```text
 -md <models-dir>/LFM3-1.7B-DFlash2-Q4_0.gguf --spec-type draft-dflash2 --spec-draft-n-max 3 -fa on --jinja
 ```
 
-The throughput numbers above were measured on temporary `-c 8192 -np 1` servers. They are not a re-measurement of the in-service `-c 16384 -np 2` unit.
+on top of `-c 16384 -np 2 -t 4 --no-reasoning-preserve --load-mode mmap+mlock --swa-full`.
+
+Pass `chat_template_kwargs: {"enable_thinking": false}` on short non-reasoning calls, and treat a `<think>` leak as a remaining failure mode of that switch on this QAD target.
 
 ## Not measured
 
-- Prefill/decode in the `llama-bench` pp512 / tg128 sense; those setup columns stay `n/a` until that separate record exists.
-- Speculative throughput on the in-service `-c 16384 -np 2` flags, concurrent slots, or cold-cache first request after restart.
-- Spread for every cell: full per-rep JSON was not retained; min-max is listed only where the three eval samples survived in the transcript.
-- Drafter quants other than `Q4_K_M` and `Q4_0` (`Q8_0`, `BF16`) and any `DSpark` drafter.
-- Quality beyond the 5-case byte-identity check at `temperature=0.3`.
+- Prefill/decode in the `llama-bench` pp512 / tg128 sense; those setup columns stay `n/a`.
+- Concurrent two-slot load, or a cold-cache first request after restart of the in-service unit.
+- Drafter quants other than `Q4_0`.
+- A `temperature 0.3` baseline for battery B.
+- Quality beyond the 5-case identity check.
 - Any host other than this i5-4570.

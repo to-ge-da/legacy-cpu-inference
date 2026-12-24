@@ -124,15 +124,17 @@ Five English cases: two titles, two `APPROVE`/`DENY` classifications, one struct
 
 ## Decision
 
-On this host and these flags, `n-max 3` is the speculative setting to keep if the DFlash2 drafter stays loaded. Do not use `n-max 15`. The clean retest does not show a medium-decode gain versus the no-drafter baseline: 14.17 vs 18.83 tok/s at `temperature 0`.
+Keep `LFM3-1.7B-QAD-Q4_0.gguf` alone on build `13646`. Do not load the DFlash2 drafter on this host and these flags.
+
+On the clean retest, `n-max 3` was the best speculative value, but it did not beat the no-drafter baseline on the medium prompt (14.17 vs 18.83 tok/s at `temperature 0`). Do not use `n-max 15`. The drafter also costs about 0.72 GB extra RAM.
 
 The in-service unit after this record uses build `13646` and:
 
 ```text
--md <models-dir>/LFM3-1.7B-DFlash2-Q4_0.gguf --spec-type draft-dflash2 --spec-draft-n-max 3 -fa on --jinja
+-fa on --jinja
 ```
 
-on top of `-c 16384 -np 2 -t 4 --no-reasoning-preserve --load-mode mmap+mlock --swa-full`.
+on top of `-c 16384 -np 2 -t 4 --no-reasoning-preserve --load-mode mmap+mlock --swa-full`, with `-m <models-dir>/LFM3-1.7B-QAD-Q4_0.gguf` and no `-md` / `--spec-type` / `--spec-draft-n-max` flags.
 
 Pass `chat_template_kwargs: {"enable_thinking": false}` on short non-reasoning calls, and treat a `<think>` leak as a remaining failure mode of that switch on this QAD target.
 
